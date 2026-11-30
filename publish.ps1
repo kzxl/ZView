@@ -12,7 +12,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $Root = $PSScriptRoot
-$NativeManifest = Join-Path $Root "native\Cargo.toml"
+$ZeroRustManifest = Join-Path $Root "..\..\ZeroRust\Cargo.toml"
 $UiProj = Join-Path $Root "src\ZView\ZView.csproj"
 $ZUpdateProj = Join-Path $Root "..\ZUpdate\src\ZUpdate\ZUpdate.csproj"
 $Dist = Join-Path $Root "publish"
@@ -23,9 +23,9 @@ $OutRelease = Join-Path $Dist "release"
 Get-Process -Name ZView, ZUpdate -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 400
 
-if (Test-Path $NativeManifest) {
-    Write-Host ">>> Building ZView Rust Native Engine (zview_native.dll)..." -ForegroundColor Cyan
-    cargo build --release --manifest-path $NativeManifest
+if (Test-Path $ZeroRustManifest) {
+    Write-Host ">>> Building ZeroRust Native Image Engine (zero_image.dll)..." -ForegroundColor Cyan
+    cargo build --release --manifest-path $ZeroRustManifest -p zero-image-ffi
 }
 
 Write-Host ">>> Publishing ZView LITE (Framework-Dependent Single File)..." -ForegroundColor Cyan
@@ -34,9 +34,9 @@ dotnet publish $UiProj -c $Configuration -r $Runtime --self-contained false `
     -p:PublishSingleFile=true `
     -o $OutLite
 
-$NativeDll = Join-Path $Root "native\target\release\zview_native.dll"
+$NativeDll = Join-Path $Root "..\..\ZeroRust\target\release\zero_image.dll"
 if (Test-Path $NativeDll) {
-    Copy-Item $NativeDll (Join-Path $OutLite "zview_native.dll") -Force
+    Copy-Item $NativeDll (Join-Path $OutLite "zero_image.dll") -Force
 }
 
 # Bundle ZUpdate engine for seamless self-updating
@@ -56,7 +56,7 @@ if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
 Write-Host ">>> Packaging Release: $ZipPath..." -ForegroundColor Cyan
 # Only include binary, native engine, languages, and updater in distribution
 $ArchiveItems = @("$OutLite\ZView.exe", "$OutLite\Languages")
-if (Test-Path "$OutLite\zview_native.dll") { $ArchiveItems += "$OutLite\zview_native.dll" }
+if (Test-Path "$OutLite\zero_image.dll") { $ArchiveItems += "$OutLite\zero_image.dll" }
 if (Test-Path "$OutLite\ZUpdate.exe") { $ArchiveItems += "$OutLite\ZUpdate.exe" }
 Compress-Archive -Path $ArchiveItems -DestinationPath $ZipPath -Force
 

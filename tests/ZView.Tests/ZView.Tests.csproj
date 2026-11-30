@@ -21,8 +21,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="..\..\native\target\release\zview_native.dll" Condition="Exists('..\..\native\target\release\zview_native.dll')">
-      <Link>zview_native.dll</Link>
+    <Content Include="..\..\..\..\ZeroRust\target\release\zero_image.dll" Condition="Exists('..\..\..\..\ZeroRust\target\release\zero_image.dll')">
+      <Link>zero_image.dll</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>

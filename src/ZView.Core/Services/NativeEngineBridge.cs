@@ -13,17 +13,18 @@ using ZView.Core.Utils;
 namespace ZView.Core.Services
 {
     /// <summary>
-    /// Cross-platform P/Invoke bridge to the ZView Rust native engine (`zview_native`).
-    /// Provides single-pass zero-lock decoding, EXIF extraction, SIMD histogram/thumbnailing,
-    /// directory scanning, and natural sorting with automatic fallback when unavailable.
+    /// Cross-platform P/Invoke bridge to ZeroRust `zero_image` native engine (`zero_image.dll` / `.so` / `.dylib`).
+    /// Provides single-pass zero-lock decoding, AVX2 SIMD swizzle, EXIF extraction, histogram,
+    /// thumbnailing, directory scanning, and natural sorting with automatic WIC fallback.
     /// </summary>
     public static unsafe class NativeEngineBridge
     {
-        private const string LibName = "zview_native";
-        private const int ZV_OK = 0;
-        private const int ZV_ERR_NEEDS_PLATFORM_CODEC = -10;
+        private const string LibName = "zero_image";
+        private const int ZI_OK = 0;
+        private const int ZI_ERR_NEEDS_PLATFORM_CODEC = -10;
 
         private static readonly Lazy<bool> _isAvailable = new(CheckNativeAvailability);
+        private static readonly Lazy<bool> _isSimdSupported = new(() => IsAvailable && NativeMethods.zi_is_simd_supported() != 0);
         private static readonly object _resolverLock = new();
         private static bool _resolverRegistered;
 
@@ -33,8 +34,8 @@ namespace ZView.Core.Services
         }
 
         public static bool IsAvailable => _isAvailable.Value;
-
-        public static uint Version => IsAvailable ? NativeMethods.zv_version() : 0;
+        public static bool IsSimdSupported => _isSimdSupported.Value;
+        public static uint Version => IsAvailable ? NativeMethods.zi_version() : 0;
 
         private static void EnsureDllResolver()
         {
@@ -53,25 +54,33 @@ namespace ZView.Core.Services
                 return IntPtr.Zero;
 
             string fileName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-                ? "zview_native.dll"
+                ? "zero_image.dll"
                 : RuntimeInformation.IsOSPlatform(OSPlatform.OSX)
-                    ? "libzview_native.dylib"
-                    : "libzview_native.so";
+                    ? "libzero_image.dylib"
+                    : "libzero_image.so";
 
             string baseDir = AppContext.BaseDirectory;
             string direct = Path.Combine(baseDir, fileName);
             if (File.Exists(direct) && NativeLibrary.TryLoad(direct, out var handle))
                 return handle;
 
-            // Walk up up to 6 levels to locate native/target/release/<lib> during dev/test runs
+            string ridDir = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                ? Path.Combine(baseDir, "runtimes", "win-x64", "native", fileName)
+                : RuntimeInformation.IsOSPlatform(OSPlatform.OSX)
+                    ? Path.Combine(baseDir, "runtimes", "osx-x64", "native", fileName)
+                    : Path.Combine(baseDir, "runtimes", "linux-x64", "native", fileName);
+            if (File.Exists(ridDir) && NativeLibrary.TryLoad(ridDir, out handle))
+                return handle;
+
+            // Walk up parent directories to locate ZeroRust/target/{release,debug}/zero_image.* during dev/test runs
             var dir = new DirectoryInfo(baseDir);
-            for (int i = 0; i < 7 && dir != null; i++)
+            for (int i = 0; i < 8 && dir != null; i++)
             {
-                string candidateRelease = Path.Combine(dir.FullName, "native", "target", "release", fileName);
+                string candidateRelease = Path.Combine(dir.FullName, "ZeroRust", "target", "release", fileName);
                 if (File.Exists(candidateRelease) && NativeLibrary.TryLoad(candidateRelease, out handle))
                     return handle;
 
-                string candidateDebug = Path.Combine(dir.FullName, "native", "target", "debug", fileName);
+                string candidateDebug = Path.Combine(dir.FullName, "ZeroRust", "target", "debug", fileName);
                 if (File.Exists(candidateDebug) && NativeLibrary.TryLoad(candidateDebug, out handle))
                     return handle;
 
@@ -88,7 +97,7 @@ namespace ZView.Core.Services
         {
             try
             {
-                return NativeMethods.zv_version() >= 200;
+                return NativeMethods.zi_version() >= 200;
             }
             catch
             {
@@ -110,14 +119,14 @@ namespace ZView.Core.Services
                 return false;
 
             byte[] pathBytes = Encoding.UTF8.GetBytes(filePath);
-            ZvDecodedImage nativeImg = default;
+            ZiDecodedImage nativeImg = default;
 
             try
             {
                 int rc;
                 fixed (byte* pPath = pathBytes)
                 {
-                    rc = NativeMethods.zv_decode_file(
+                    rc = NativeMethods.zi_decode_file(
                         pPath,
                         (nuint)pathBytes.Length,
                         autoRotate ? 1 : 0,
@@ -125,13 +134,13 @@ namespace ZView.Core.Services
                         &nativeImg);
                 }
 
-                if (rc == ZV_ERR_NEEDS_PLATFORM_CODEC)
+                if (rc == ZI_ERR_NEEDS_PLATFORM_CODEC)
                 {
                     needsPlatformCodec = true;
                     return false;
                 }
 
-                if (rc != ZV_OK || nativeImg.Buffer.PixelsPtr == IntPtr.Zero || nativeImg.Buffer.Width == 0 || nativeImg.Buffer.Height == 0)
+                if (rc != ZI_OK || nativeImg.Buffer.PixelsPtr == IntPtr.Zero || nativeImg.Buffer.Width == 0 || nativeImg.Buffer.Height == 0)
                     return false;
 
                 double dpiX = nativeImg.DpiX > 1.0 ? nativeImg.DpiX : 96.0;
@@ -183,7 +192,7 @@ namespace ZView.Core.Services
             {
                 try
                 {
-                    NativeMethods.zv_free_decoded_image(&nativeImg);
+                    NativeMethods.zi_free_decoded_image(&nativeImg);
                 }
                 catch { }
             }
@@ -202,23 +211,23 @@ namespace ZView.Core.Services
                 return false;
 
             byte[] pathBytes = Encoding.UTF8.GetBytes(filePath);
-            ZvPixelBuffer buf = default;
+            ZiPixelBuffer buf = default;
 
             try
             {
                 int rc;
                 fixed (byte* pPath = pathBytes)
                 {
-                    rc = NativeMethods.zv_decode_thumbnail(pPath, (nuint)pathBytes.Length, (uint)Math.Max(32, targetSize), &buf);
+                    rc = NativeMethods.zi_decode_thumbnail(pPath, (nuint)pathBytes.Length, (uint)Math.Max(32, targetSize), &buf);
                 }
 
-                if (rc == ZV_ERR_NEEDS_PLATFORM_CODEC)
+                if (rc == ZI_ERR_NEEDS_PLATFORM_CODEC)
                 {
                     needsPlatformCodec = true;
                     return false;
                 }
 
-                if (rc != ZV_OK || buf.PixelsPtr == IntPtr.Zero || buf.Width == 0 || buf.Height == 0)
+                if (rc != ZI_OK || buf.PixelsPtr == IntPtr.Zero || buf.Width == 0 || buf.Height == 0)
                     return false;
 
                 var bmp = BitmapSource.Create(
@@ -244,7 +253,7 @@ namespace ZView.Core.Services
             {
                 try
                 {
-                    NativeMethods.zv_free_pixel_buffer(&buf);
+                    NativeMethods.zi_free_pixel_buffer(&buf);
                 }
                 catch { }
             }
@@ -266,10 +275,10 @@ namespace ZView.Core.Services
                 int rc;
                 fixed (byte* pPath = pathBytes)
                 {
-                    rc = NativeMethods.zv_extract_metadata_json(pPath, (nuint)pathBytes.Length, &jsonPtr, &jsonLen, &jsonCap);
+                    rc = NativeMethods.zi_extract_metadata_json(pPath, (nuint)pathBytes.Length, &jsonPtr, &jsonLen, &jsonCap);
                 }
 
-                if (rc != ZV_OK || jsonPtr == IntPtr.Zero || (ulong)jsonLen == 0)
+                if (rc != ZI_OK || jsonPtr == IntPtr.Zero || (ulong)jsonLen == 0)
                     return false;
 
                 string json = Encoding.UTF8.GetString((byte*)jsonPtr, checked((int)jsonLen));
@@ -288,7 +297,7 @@ namespace ZView.Core.Services
             {
                 if (jsonPtr != IntPtr.Zero)
                 {
-                    try { NativeMethods.zv_free_bytes(jsonPtr, jsonLen, jsonCap); } catch { }
+                    try { NativeMethods.zi_free_bytes(jsonPtr, jsonLen, jsonCap); } catch { }
                 }
             }
         }
@@ -313,7 +322,7 @@ namespace ZView.Core.Services
                 int rc;
                 fixed (byte* pDir = dirBytes)
                 {
-                    rc = NativeMethods.zv_scan_directory_json(
+                    rc = NativeMethods.zi_scan_directory_json(
                         pDir,
                         (nuint)dirBytes.Length,
                         (int)sortBy,
@@ -323,7 +332,7 @@ namespace ZView.Core.Services
                         &jsonCap);
                 }
 
-                if (rc != ZV_OK || jsonPtr == IntPtr.Zero || (ulong)jsonLen == 0)
+                if (rc != ZI_OK || jsonPtr == IntPtr.Zero || (ulong)jsonLen == 0)
                     return false;
 
                 string json = Encoding.UTF8.GetString((byte*)jsonPtr, checked((int)jsonLen));
@@ -354,7 +363,7 @@ namespace ZView.Core.Services
             {
                 if (jsonPtr != IntPtr.Zero)
                 {
-                    try { NativeMethods.zv_free_bytes(jsonPtr, jsonLen, jsonCap); } catch { }
+                    try { NativeMethods.zi_free_bytes(jsonPtr, jsonLen, jsonCap); } catch { }
                 }
             }
         }
@@ -371,7 +380,7 @@ namespace ZView.Core.Services
                 fixed (byte* pa = ab)
                 fixed (byte* pb = bb)
                 {
-                    result = NativeMethods.zv_natural_compare(pa, (nuint)ab.Length, pb, (nuint)bb.Length);
+                    result = NativeMethods.zi_natural_compare(pa, (nuint)ab.Length, pb, (nuint)bb.Length);
                     return true;
                 }
             }
@@ -381,7 +390,7 @@ namespace ZView.Core.Services
             }
         }
 
-        private static PixelAnalysis.ImageHistogramData ConvertHistogram(ZvHistogram* src)
+        private static PixelAnalysis.ImageHistogramData ConvertHistogram(ZiHistogram* src)
         {
             var data = new PixelAnalysis.ImageHistogramData
             {
@@ -413,7 +422,7 @@ namespace ZView.Core.Services
         }
 
         [StructLayout(LayoutKind.Sequential)]
-        private struct ZvPixelBuffer
+        private struct ZiPixelBuffer
         {
             public uint Width;
             public uint Height;
@@ -424,7 +433,7 @@ namespace ZView.Core.Services
         }
 
         [StructLayout(LayoutKind.Sequential)]
-        private struct ZvHistogram
+        private struct ZiHistogram
         {
             public fixed int RedBins[256];
             public fixed int GreenBins[256];
@@ -438,41 +447,44 @@ namespace ZView.Core.Services
         }
 
         [StructLayout(LayoutKind.Sequential)]
-        private struct ZvDecodedImage
+        private struct ZiDecodedImage
         {
-            public ZvPixelBuffer Buffer;
+            public ZiPixelBuffer Buffer;
             public double DpiX;
             public double DpiY;
             public IntPtr MetadataJsonPtr;
             public nuint MetadataJsonLen;
             public nuint MetadataJsonCap;
             public int HasHistogram;
-            public ZvHistogram Histogram;
+            public ZiHistogram Histogram;
             public double DecodeLatencyMs;
         }
 
         private static class NativeMethods
         {
             [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
-            public static extern uint zv_version();
+            public static extern uint zi_version();
 
             [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
-            public static extern int zv_decode_file(
+            public static extern int zi_is_simd_supported();
+
+            [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+            public static extern int zi_decode_file(
                 byte* pathPtr,
                 nuint pathLen,
                 int autoRotate,
                 int includeHistogram,
-                ZvDecodedImage* outImg);
+                ZiDecodedImage* outImg);
 
             [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
-            public static extern int zv_decode_thumbnail(
+            public static extern int zi_decode_thumbnail(
                 byte* pathPtr,
                 nuint pathLen,
                 uint targetSize,
-                ZvPixelBuffer* outBuf);
+                ZiPixelBuffer* outBuf);
 
             [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
-            public static extern int zv_extract_metadata_json(
+            public static extern int zi_extract_metadata_json(
                 byte* pathPtr,
                 nuint pathLen,
                 IntPtr* outPtr,
@@ -480,7 +492,7 @@ namespace ZView.Core.Services
                 nuint* outCap);
 
             [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
-            public static extern int zv_scan_directory_json(
+            public static extern int zi_scan_directory_json(
                 byte* dirPtr,
                 nuint dirLen,
                 int sortBy,
@@ -490,20 +502,20 @@ namespace ZView.Core.Services
                 nuint* outCap);
 
             [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
-            public static extern int zv_natural_compare(
+            public static extern int zi_natural_compare(
                 byte* aPtr,
                 nuint aLen,
                 byte* bPtr,
                 nuint bLen);
 
             [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
-            public static extern void zv_free_pixel_buffer(ZvPixelBuffer* buf);
+            public static extern void zi_free_pixel_buffer(ZiPixelBuffer* buf);
 
             [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
-            public static extern void zv_free_decoded_image(ZvDecodedImage* img);
+            public static extern void zi_free_decoded_image(ZiDecodedImage* img);
 
             [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
-            public static extern void zv_free_bytes(IntPtr ptr, nuint len, nuint cap);
+            public static extern void zi_free_bytes(IntPtr ptr, nuint len, nuint cap);
         }
     }
 }

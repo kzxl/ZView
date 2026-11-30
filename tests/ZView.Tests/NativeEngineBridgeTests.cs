@@ -52,7 +52,7 @@ namespace ZView.Tests
             Assert.Equal(16, pngBundle.Bitmap!.PixelWidth);
             Assert.Equal(12, pngBundle.Bitmap.PixelHeight);
             Assert.NotNull(pngBundle.Metadata);
-            Assert.Contains("Rust", pngBundle.Metadata!.DecodeEngineInfo);
+            Assert.Contains("ZeroRust", pngBundle.Metadata!.DecodeEngineInfo);
             Assert.NotNull(pngBundle.Histogram);
             Assert.Equal(192, pngBundle.Histogram!.TotalSampledPixels);
             Assert.Equal(192, pngBundle.Histogram.RedBins[255]);

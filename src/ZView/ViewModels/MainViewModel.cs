@@ -407,7 +407,9 @@ namespace ZView.ViewModels
         }
 
         public string CacheUsageText => $"{_cache.Count} / {_cache.Capacity} · {(_cache.MemoryUsageBytes / (1024.0 * 1024.0)):F1} MB";
-        public string EngineBadgeText => NativeEngineBridge.IsAvailable ? "Rust SIMD" : "WIC";
+        public string EngineBadgeText => NativeEngineBridge.IsAvailable
+            ? (NativeEngineBridge.IsSimdSupported ? "ZeroRust AVX2" : "ZeroRust")
+            : "WIC";
 
         public ImageFileItem? CurrentItem => _navigation.CurrentItem;
         public int CurrentIndex => _navigation.CurrentIndex + 1;
