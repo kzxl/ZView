@@ -19,4 +19,11 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\ZView.Core\ZView.Core.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\..\native\target\release\zview_native.dll" Condition="Exists('..\..\native\target\release\zview_native.dll')">
+      <Link>zview_native.dll</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
 </Project>

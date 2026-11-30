@@ -18,6 +18,9 @@ namespace ZView.Core.Models
         public bool EnableMiniMap { get; set; } = true;
         public bool EnablePixelGrid { get; set; } = true;
         public bool ShowFilmstrip { get; set; } = true;
-        public bool DarkTheme { get; set; } = true;
+        public bool ShowThumbnailFileName { get; set; } = true;
+        public double ThumbnailCardSize { get; set; } = 78.0;
+        public bool DarkTheme { get; set; } = false;
+        public string LanguageCode { get; set; } = "vi-VN";
     }
 }

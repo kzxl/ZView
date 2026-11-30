@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>ZView.Core</RootNamespace>
     <AssemblyName>ZView.Core</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Description>ZView Core - High-performance image decoding, folder navigation, metadata extraction, and prefetch caching engine.</Description>
   </PropertyGroup>
 

@@ -105,6 +105,8 @@ namespace ZView.Core.Utils
             public int TotalSampledPixels { get; set; }
             public double AverageLuminance { get; set; }
             public double PerceivedBrightness { get; set; }
+            public double ShadowClipPercent { get; set; }
+            public double HighlightClipPercent { get; set; }
         }
 
         /// <summary>
@@ -184,6 +186,8 @@ namespace ZView.Core.Utils
 
                 long lumSum = 0;
                 int count = 0;
+                int shadowClip = 0;
+                int highlightClip = 0;
 
                 for (int y = 0; y < height; y += step)
                 {
@@ -203,6 +207,9 @@ namespace ZView.Core.Utils
                         if (lum > 255) lum = 255;
                         data.LuminanceBins[lum]++;
 
+                        if (lum <= 2) shadowClip++;
+                        else if (lum >= 253) highlightClip++;
+
                         lumSum += lum;
                         count++;
                     }
@@ -211,6 +218,8 @@ namespace ZView.Core.Utils
                 data.TotalSampledPixels = count;
                 data.AverageLuminance = count > 0 ? Math.Round((double)lumSum / count, 1) : 0;
                 data.PerceivedBrightness = Math.Round((data.AverageLuminance / 255.0) * 100, 1);
+                data.ShadowClipPercent = count > 0 ? Math.Round(((double)shadowClip / count) * 100.0, 1) : 0;
+                data.HighlightClipPercent = count > 0 ? Math.Round(((double)highlightClip / count) * 100.0, 1) : 0;
             }
             catch
             {

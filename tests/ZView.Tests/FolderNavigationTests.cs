@@ -89,6 +89,17 @@ namespace ZView.Tests
         }
 
         [Fact]
+        public async System.Threading.Tasks.Task LoadDirectoryAsync_ShouldPopulateAndSelectTarget()
+        {
+            string target = Path.Combine(_testDir, "a2.png");
+            await _nav.LoadDirectoryAsync(_testDir, target);
+
+            Assert.Equal(3, _nav.TotalCount);
+            Assert.Equal(1, _nav.CurrentIndex);
+            Assert.Equal("a2.png", _nav.CurrentItem?.FileName);
+        }
+
+        [Fact]
         public void GetNeighborPaths_ShouldProvideAccurateNeighbors()
         {
             _nav.LoadDirectory(_testDir);

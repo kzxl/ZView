@@ -63,6 +63,33 @@ namespace ZView.Core.Models
             Extension = fileInfo.Extension.ToLowerInvariant();
         }
 
+        public ImageFileItem(FileInfo fileInfo)
+        {
+            if (fileInfo == null) throw new ArgumentNullException(nameof(fileInfo));
+            FilePath = fileInfo.FullName;
+            FileName = fileInfo.Name;
+            DirectoryPath = fileInfo.DirectoryName ?? string.Empty;
+            FileSizeBytes = fileInfo.Exists ? fileInfo.Length : 0;
+            DateModified = fileInfo.Exists ? fileInfo.LastWriteTime : DateTime.MinValue;
+            Extension = fileInfo.Extension.ToLowerInvariant();
+        }
+
+        public ImageFileItem(
+            string filePath,
+            string fileName,
+            string directoryPath,
+            long fileSizeBytes,
+            DateTime dateModified,
+            string extension)
+        {
+            FilePath = filePath ?? throw new ArgumentNullException(nameof(filePath));
+            FileName = fileName ?? Path.GetFileName(filePath);
+            DirectoryPath = directoryPath ?? string.Empty;
+            FileSizeBytes = fileSizeBytes;
+            DateModified = dateModified;
+            Extension = (extension ?? Path.GetExtension(filePath)).ToLowerInvariant();
+        }
+
         public override string ToString() => FileName;
     }
 }

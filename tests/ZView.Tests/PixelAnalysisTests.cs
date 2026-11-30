@@ -70,6 +70,25 @@ namespace ZView.Tests
             Assert.Equal(16, hist.GreenBins[100]);
             Assert.Equal(16, hist.BlueBins[50]);
             Assert.True(hist.AverageLuminance > 0);
+            Assert.Equal(0.0, hist.ShadowClipPercent);
+            Assert.Equal(0.0, hist.HighlightClipPercent);
+        }
+
+        [Fact]
+        public void CalculateHistogram_ShouldDetectShadowAndHighlightClipping()
+        {
+            var wb = new WriteableBitmap(2, 1, 96, 96, PixelFormats.Bgra32, null);
+            byte[] pixels = new byte[]
+            {
+                0, 0, 0, 255,       // Black (shadow clipped)
+                255, 255, 255, 255  // White (highlight clipped)
+            };
+            wb.WritePixels(new System.Windows.Int32Rect(0, 0, 2, 1), pixels, 2 * 4, 0);
+            wb.Freeze();
+
+            var hist = PixelAnalysis.CalculateHistogram(wb);
+            Assert.Equal(50.0, hist.ShadowClipPercent);
+            Assert.Equal(50.0, hist.HighlightClipPercent);
         }
     }
 }

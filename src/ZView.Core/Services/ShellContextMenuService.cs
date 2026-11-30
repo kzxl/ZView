@@ -19,12 +19,7 @@ namespace ZView.Core.Services
         public const string DirShellKey = @"Software\Classes\Directory\shell\ZView";
         public const string DirBgShellKey = @"Software\Classes\Directory\Background\shell\ZView";
 
-        public static readonly string[] SupportedExtensions =
-        {
-            ".jpg", ".jpeg", ".png", ".bmp", ".gif", ".ico", ".tiff", ".tif",
-            ".wdp", ".hdp", ".jxr", ".webp", ".tga", ".cur", ".dds", ".heic", ".avif",
-            ".svg", ".psd", ".dng", ".cr2", ".nef", ".arw", ".raw"
-        };
+        public static readonly string[] SupportedExtensions = ImageLoaderService.CanonicalExtensions;
 
         [DllImport("shell32.dll")]
         private static extern void SHChangeNotify(uint wEventId, uint uFlags, IntPtr dwItem1, IntPtr dwItem2);

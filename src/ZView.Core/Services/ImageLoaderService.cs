@@ -13,40 +13,68 @@ using ZView.Core.Utils;
 namespace ZView.Core.Services
 {
     /// <summary>
-    /// Enterprise multi-format image loader using ZeroSystem sovereign permissive streams and WIC hardware acceleration.
-    /// Provides zero-lock file access, EXIF auto-rotation, and thread-safe frozen bitmaps.
+    /// Multi-tiered hybrid image loader:
+    /// Tier 1: ZView Rust Native SIMD engine (`zview_native`) for 36+ formats + single-pass EXIF/Histogram.
+    /// Tier 2: WIC Hardware acceleration via ZeroSystem permissive streams (for AVIF/HEIC/WDP or fallback).
     /// </summary>
     public class ImageLoaderService : IImageLoaderService
     {
-        private static readonly HashSet<string> DefaultExtensions = new(StringComparer.OrdinalIgnoreCase)
+        public static readonly string[] CanonicalExtensions =
         {
-            ".jpg", ".jpeg", ".png", ".bmp", ".gif", ".ico", ".tiff", ".tif",
-            ".wdp", ".hdp", ".jxr", ".webp", ".tga", ".cur", ".dds", ".heic", ".avif"
+            ".jpg", ".jpeg", ".jfif", ".png", ".bmp", ".dib", ".gif", ".ico", ".cur", ".tif", ".tiff", ".webp",
+            ".jxl", ".avif", ".heic", ".heif", ".qoi", ".exr", ".hdr", ".wdp", ".hdp", ".jxr",
+            ".svg", ".svgz", ".psd", ".tga", ".dds", ".pbm", ".pgm", ".ppm", ".pam", ".pnm", ".ff",
+            ".dng", ".cr2", ".cr3", ".nef", ".arw", ".raf", ".orf", ".rw2", ".pef", ".srw", ".raw"
         };
+
+        private static readonly HashSet<string> DefaultExtensions = new(CanonicalExtensions, StringComparer.OrdinalIgnoreCase);
 
         public IReadOnlySet<string> SupportedExtensions => DefaultExtensions;
 
         public bool IsSupportedExtension(string extension)
         {
             if (string.IsNullOrWhiteSpace(extension)) return false;
-            if (!extension.StartsWith(".")) extension = "." + extension;
-            return DefaultExtensions.Contains(extension);
+            string clean = extension.Trim();
+            if (!clean.StartsWith('.')) clean = "." + clean;
+            return DefaultExtensions.Contains(clean);
         }
 
         public async Task<BitmapSource?> LoadImageAsync(string filePath, bool autoRotate = true, CancellationToken ct = default)
         {
+            var bundle = await LoadImageBundleAsync(filePath, autoRotate, includeHistogram: false, ct).ConfigureAwait(false);
+            return bundle.Bitmap;
+        }
+
+        public async Task<DecodedImageResult> LoadImageBundleAsync(
+            string filePath,
+            bool autoRotate = true,
+            bool includeHistogram = true,
+            CancellationToken ct = default)
+        {
             if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
-                return null;
+            {
+                return new DecodedImageResult { ErrorMessage = "File not found." };
+            }
 
             return await Task.Run(() =>
             {
+                var sw = ValueStopwatch.StartNew();
                 try
                 {
                     ct.ThrowIfCancellationRequested();
 
-                    // Zero-lock sovereign stream via ZeroSystem UnsafeFileStreamFactory
+                    // Tier 1: ZView Rust SIMD Single-Pass Engine (pixels + EXIF + histogram in 1 read)
+                    if (NativeEngineBridge.TryDecodeBundle(filePath, autoRotate, includeHistogram, out var nativeBundle, out bool needsPlatformCodec)
+                        && nativeBundle?.Bitmap != null)
+                    {
+                        return nativeBundle;
+                    }
+
+                    ct.ThrowIfCancellationRequested();
+
+                    // Tier 2: WIC Hardware Pipeline via ZeroSystem Permissive Stream
                     using var fileStream = UnsafeFileStreamFactory.OpenPermissiveReadStream(filePath, bufferSize: 64 * 1024);
-                    using var memoryStream = new MemoryStream((int)fileStream.Length);
+                    using var memoryStream = new MemoryStream((int)Math.Min(fileStream.Length, int.MaxValue));
                     fileStream.CopyTo(memoryStream);
                     memoryStream.Position = 0;
 
@@ -57,12 +85,19 @@ namespace ZView.Core.Services
                         BitmapCreateOptions.PreservePixelFormat | BitmapCreateOptions.IgnoreColorProfile,
                         BitmapCacheOption.OnLoad);
 
-                    if (decoder.Frames.Count == 0) return null;
+                    if (decoder.Frames.Count == 0)
+                    {
+                        return new DecodedImageResult
+                        {
+                            ErrorMessage = needsPlatformCodec
+                                ? "Missing Windows codec for this format (install HEIF/AVIF Video Extension from Microsoft Store)."
+                                : "Image contains no readable frames."
+                        };
+                    }
 
                     BitmapFrame frame = decoder.Frames[0];
                     BitmapSource result = frame;
 
-                    // Handle EXIF orientation
                     if (autoRotate && frame.Metadata is BitmapMetadata meta)
                     {
                         var orientObj = meta.GetQuery("/app1/ifd/{ushort=274}");
@@ -78,13 +113,28 @@ namespace ZView.Core.Services
                         result.Freeze();
                     }
 
-                    return result;
+                    var info = ExifMetadataReader.ReadMetadata(filePath, frame);
+                    info.PixelWidth = result.PixelWidth;
+                    info.PixelHeight = result.PixelHeight;
+                    info.DecodeLatencyMs = Math.Round(sw.GetElapsedTime().TotalMilliseconds, 2);
+                    info.DecodeEngineInfo = "WIC Hardware · ZeroSystem I/O";
+
+                    PixelAnalysis.ImageHistogramData? hist = includeHistogram
+                        ? PixelAnalysis.CalculateHistogram(result)
+                        : null;
+
+                    return new DecodedImageResult
+                    {
+                        Bitmap = result,
+                        Metadata = info,
+                        Histogram = hist
+                    };
                 }
                 catch (OperationCanceledException)
                 {
-                    return null;
+                    return new DecodedImageResult { ErrorMessage = "Cancelled" };
                 }
-                catch
+                catch (Exception ex)
                 {
                     // Fallback to simple BitmapImage if decoder fails
                     try
@@ -95,11 +145,26 @@ namespace ZView.Core.Services
                         bi.UriSource = new Uri(filePath, UriKind.Absolute);
                         bi.EndInit();
                         if (bi.CanFreeze) bi.Freeze();
-                        return bi;
+
+                        var info = ExifMetadataReader.ReadMetadata(filePath, null);
+                        info.PixelWidth = bi.PixelWidth;
+                        info.PixelHeight = bi.PixelHeight;
+                        info.DecodeLatencyMs = Math.Round(sw.GetElapsedTime().TotalMilliseconds, 2);
+                        info.DecodeEngineInfo = "WIC Fallback";
+
+                        return new DecodedImageResult
+                        {
+                            Bitmap = bi,
+                            Metadata = info,
+                            Histogram = includeHistogram ? PixelAnalysis.CalculateHistogram(bi) : null
+                        };
                     }
                     catch
                     {
-                        return null;
+                        return new DecodedImageResult
+                        {
+                            ErrorMessage = $"Unable to decode image: {ex.Message}"
+                        };
                     }
                 }
             }, ct).ConfigureAwait(false);
@@ -114,6 +179,14 @@ namespace ZView.Core.Services
             {
                 try
                 {
+                    ct.ThrowIfCancellationRequested();
+
+                    if (NativeEngineBridge.TryDecodeThumbnail(filePath, targetSize, out var nativeThumb, out bool needsPlatformCodec)
+                        && nativeThumb != null)
+                    {
+                        return nativeThumb;
+                    }
+
                     ct.ThrowIfCancellationRequested();
 
                     using var fileStream = UnsafeFileStreamFactory.OpenPermissiveReadStream(filePath, bufferSize: 16 * 1024);
@@ -141,6 +214,11 @@ namespace ZView.Core.Services
         public ImageMetadataInfo ExtractMetadata(string filePath)
         {
             var sw = ValueStopwatch.StartNew();
+            if (NativeEngineBridge.TryExtractMetadata(filePath, out var nativeMeta) && nativeMeta != null)
+            {
+                return nativeMeta;
+            }
+
             try
             {
                 using var stream = UnsafeFileStreamFactory.OpenPermissiveReadStream(filePath, bufferSize: 16 * 1024);
@@ -156,20 +234,19 @@ namespace ZView.Core.Services
                 info.DecodeLatencyMs = Math.Round(sw.GetElapsedTime().TotalMilliseconds, 2);
                 return info;
             }
-
         }
 
         private static BitmapSource ApplyOrientation(BitmapSource source, int orientation)
         {
             Transform? transform = orientation switch
             {
-                2 => new ScaleTransform(-1, 1), // Flip Horizontal
-                3 => new RotateTransform(180),  // Rotate 180
-                4 => new ScaleTransform(1, -1), // Flip Vertical
+                2 => new ScaleTransform(-1, 1),
+                3 => new RotateTransform(180),
+                4 => new ScaleTransform(1, -1),
                 5 => new TransformGroup { Children = { new RotateTransform(90), new ScaleTransform(-1, 1) } },
-                6 => new RotateTransform(90),   // Rotate 90 CW
+                6 => new RotateTransform(90),
                 7 => new TransformGroup { Children = { new RotateTransform(270), new ScaleTransform(-1, 1) } },
-                8 => new RotateTransform(270),  // Rotate 270 CW
+                8 => new RotateTransform(270),
                 _ => null
             };
 

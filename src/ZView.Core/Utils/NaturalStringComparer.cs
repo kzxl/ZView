@@ -1,11 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using ZView.Core.Services;
 
 namespace ZView.Core.Utils
 {
     /// <summary>
-    /// Natural order comparer (e.g., photo1.jpg, photo2.jpg, photo10.jpg) using Windows StrCmpLogicalW.
+    /// Cross-platform natural order comparer (e.g., photo1.jpg, photo2.jpg, photo10.jpg).
+    /// Uses Rust native engine (`zv_natural_compare`) across Windows/Linux/macOS,
+    /// falling back to Win32 StrCmpLogicalW on Windows.
     /// </summary>
     public sealed class NaturalStringComparer : IComparer<string>
     {
@@ -19,6 +22,11 @@ namespace ZView.Core.Utils
             if (ReferenceEquals(x, y)) return 0;
             if (x == null) return -1;
             if (y == null) return 1;
+
+            if (NativeEngineBridge.TryNaturalCompare(x, y, out int nativeResult))
+            {
+                return nativeResult;
+            }
 
             try
             {
