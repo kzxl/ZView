@@ -1,0 +1,15 @@
+[package]
+name = "zview-ffi"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Cross-platform C-ABI FFI bridge for ZView native image engine"
+
+[lib]
+name = "zview_native"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+zview-core = { path = "../zview-core" }
+serde_json = "1"

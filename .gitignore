@@ -10,3 +10,4 @@ obj/
 publish/
 dist/
 TestResults/
+native/target/
