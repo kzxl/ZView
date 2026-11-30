@@ -1,12 +1,7 @@
-bin/
-obj/
-*.user
-*.suo
-.vs/
-.idea/
-*.DotSettings.user
-*.snupkg
-*.nupkg
+/target/
+**/*.rs.bk
 publish/
 dist/
-TestResults/
+*.log
+.vs/
+.idea/

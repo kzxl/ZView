@@ -1,0 +1,24 @@
+[package]
+name = "zview"
+version = "0.1.0"
+edition = "2021"
+authors = ["Phong Vo <phong.vo@zerouniverse.io>", "ZeroUniverse Team"]
+license = "MIT"
+repository = "https://github.com/kzxl/ZView"
+description = "Sovereign high-performance pure-Rust GPU desktop image viewer and telemetry workstation powered by ZeroUI and zero-image"
+readme = "README.md"
+keywords = ["image-viewer", "zeroui", "zero-image", "zerorust", "zeroapps"]
+
+[[bin]]
+name = "zview"
+path = "src/main.rs"
+
+[dependencies]
+zero-ui = { path = "../../ZeroRust/crates/ui/zero-ui" }
+zero-image = { path = "../../ZeroRust/crates/media/zero-image" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
