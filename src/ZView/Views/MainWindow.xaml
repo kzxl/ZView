@@ -3,22 +3,23 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:zui="clr-namespace:ZeroUI.Wpf.Editors;assembly=ZeroUI.Wpf.Editors"
         xmlns:zuib="clr-namespace:ZeroUI.Wpf.Editors;assembly=ZeroUI.Wpf.Common"
         xmlns:loc="clr-namespace:ZeroUI.Wpf.Localization;assembly=ZeroUI.Wpf.Common"
         xmlns:media="clr-namespace:ZeroUI.Wpf.Media;assembly=ZeroUI.Wpf.Media"
         xmlns:converters="clr-namespace:ZView.Converters"
         mc:Ignorable="d"
-        Title="{loc:Loc Key=ZView.Title, Default='ZView — Enterprise Image Workstation'}"
+        Title="{loc:Loc Key=ZView.Title, Default='ZView — Image Workstation'}"
         Icon="pack://application:,,,/Resources/app.ico"
         Height="840" Width="1320"
-        MinHeight="500" MinWidth="780"
+        MinHeight="520" MinWidth="820"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource ZeroUI.BgPrimary}"
         Foreground="{DynamicResource ZeroUI.TextPrimary}"
         AllowDrop="True"
-        Drop="Window_Drop"
+        DragEnter="Window_DragEnter"
         DragOver="Window_DragOver"
+        DragLeave="Window_DragLeave"
+        Drop="Window_Drop"
         KeyDown="Window_KeyDown">
 
     <WindowChrome.WindowChrome>
@@ -33,17 +34,19 @@
         <converters:InverseBooleanToVisibilityConverter x:Key="InvBoolToVis"/>
         <converters:NullToVisibilityConverter x:Key="NullToVis"/>
         <converters:InverseNullToVisibilityConverter x:Key="InvNullToVis"/>
+        <converters:AddOffsetConverter x:Key="AddOffsetConverter"/>
+        <converters:ColorToBrushConverter x:Key="ColorToBrush"/>
+        <converters:EqualityToBooleanConverter x:Key="EqToBool"/>
 
-        <!-- Dynamic Theme Adaptive Toolbar Button Style -->
         <Style x:Key="ToolbarBtnStyle" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{DynamicResource ZeroUI.TextPrimary}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="BorderBrush" Value="Transparent"/>
-            <Setter Property="Padding" Value="10,5"/>
-            <Setter Property="Height" Value="32"/>
-            <Setter Property="MinWidth" Value="32"/>
-            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Padding" Value="8,4"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="MinWidth" Value="30"/>
+            <Setter Property="FontSize" Value="12"/>
             <Setter Property="FontWeight" Value="Medium"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
@@ -53,7 +56,8 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="6">
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -61,11 +65,14 @@
                                 <Setter TargetName="border" Property="Background" Value="{DynamicResource ZeroUI.BgHover}"/>
                                 <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource ZeroUI.BorderDefault}"/>
                             </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource ZeroUI.BorderFocus}"/>
+                            </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="border" Property="Background" Value="{DynamicResource ZeroUI.BgActive}"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.4"/>
+                                <Setter Property="Opacity" Value="0.38"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -78,10 +85,10 @@
             <Setter Property="Foreground" Value="{DynamicResource ZeroUI.TextPrimary}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="BorderBrush" Value="Transparent"/>
-            <Setter Property="Padding" Value="8,5"/>
-            <Setter Property="Height" Value="32"/>
-            <Setter Property="MinWidth" Value="32"/>
-            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Padding" Value="8,4"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="MinWidth" Value="30"/>
+            <Setter Property="FontSize" Value="12"/>
             <Setter Property="FontWeight" Value="Medium"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
@@ -91,13 +98,17 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="6">
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="border" Property="Background" Value="{DynamicResource ZeroUI.BgHover}"/>
                                 <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource ZeroUI.BorderDefault}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource ZeroUI.BorderFocus}"/>
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="border" Property="Background" Value="{DynamicResource ZeroUI.SelectionBackground}"/>
@@ -110,15 +121,21 @@
             </Setter>
         </Style>
 
-        <!-- Window Caption Button Style -->
+        <Style x:Key="CompactChipToggleStyle" TargetType="ToggleButton" BasedOn="{StaticResource ToolbarToggleBtnStyle}">
+            <Setter Property="Height" Value="24"/>
+            <Setter Property="MinWidth" Value="24"/>
+            <Setter Property="Padding" Value="8,2"/>
+            <Setter Property="FontSize" Value="11"/>
+        </Style>
+
         <Style x:Key="CaptionBtnStyle" TargetType="Button">
             <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{DynamicResource ZeroUI.TextSecondary}"/>
             <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Width" Value="46"/>
-            <Setter Property="Height" Value="40"/>
-            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Width" Value="42"/>
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="FontSize" Value="12"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -149,11 +166,12 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="bg" Property="Background" Value="#E81123"/>
-                                <Setter Property="Foreground" Value="White"/>
+                                <Setter TargetName="bg" Property="Background" Value="{DynamicResource ZeroUI.Danger}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource ZeroUI.SelectionForeground}"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="bg" Property="Background" Value="#BF0F1D"/>
+                                <Setter TargetName="bg" Property="Background" Value="{DynamicResource ZeroUI.Danger}"/>
+                                <Setter Property="Opacity" Value="0.85"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -164,186 +182,188 @@
 
     <Grid Background="{DynamicResource ZeroUI.BgPrimary}">
         <Grid.RowDefinitions>
-            <!-- Row 0: Fluent Extended Custom TitleBar -->
-            <RowDefinition Height="40"/>
-            <!-- Row 1: Unified High-Performance Viewer Toolbar -->
+            <RowDefinition Height="38"/>
             <RowDefinition Height="Auto"/>
-            <!-- Row 2: Main Viewport Canvas (GPU Accelerated Viewer) -->
             <RowDefinition Height="*"/>
-            <!-- Row 3: Bottom Filmstrip Bar -->
             <RowDefinition Height="Auto"/>
-            <!-- Row 4: Bottom Statusbar -->
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <!-- ================= ROW 0: EXTENDED TITLEBAR ================= -->
         <Border Grid.Row="0"
                 Background="{DynamicResource ZeroUI.BgCard}"
-                BorderBrush="{DynamicResource ZeroUI.BorderDefault}"
-                BorderThickness="0,0,0,1">
+                BorderBrush="{DynamicResource ZeroUI.BorderSubtle}"
+                BorderThickness="0,0,0,1"
+                Visibility="{Binding IsFullScreen, Converter={StaticResource InvBoolToVis}}">
             <DockPanel LastChildFill="True">
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-                    <!-- GitHub Update Notification Pill Badge -->
+                    <!-- Update Badge Pill -->
                     <Button Style="{StaticResource CaptionBtnStyle}"
-                            WindowChrome.IsHitTestVisibleInChrome="True"
                             Command="{Binding OpenUpdateDialogCommand}"
                             Visibility="{Binding HasUpdate, Converter={StaticResource BoolToVis}}"
-                            ToolTip="Có bản cập nhật mới từ GitHub! Bấm để xem chi tiết"
-                            Width="Auto" Padding="6,2">
-                        <Border Background="#F59E0B" CornerRadius="10" Padding="8,2">
-                            <TextBlock Text="{Binding UpdateBadgeText}" Foreground="White" FontWeight="Bold" FontSize="10"/>
+                            ToolTip="New release available"
+                            Width="Auto" Padding="6,0">
+                        <Border Background="{DynamicResource ZeroUI.Warning}" CornerRadius="4" Padding="8,3">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Style="{StaticResource VecIconSm}" Data="{StaticResource IconUpdate}" Stroke="{DynamicResource ZeroUI.SelectionForeground}" Margin="0,0,5,0"/>
+                                <TextBlock Text="{Binding UpdateBadgeText}" Foreground="{DynamicResource ZeroUI.SelectionForeground}" FontWeight="SemiBold" FontSize="11" VerticalAlignment="Center"/>
+                            </StackPanel>
                         </Border>
                     </Button>
 
-                    <!-- Shortcut Help Button -->
                     <Button Style="{StaticResource CaptionBtnStyle}"
-                            WindowChrome.IsHitTestVisibleInChrome="True"
                             Command="{Binding ToggleShortcutDialogCommand}"
-                            ToolTip="{loc:Loc Key=ZView.Nav.Help, Default='Phím tắt &amp; Trợ giúp (?)'}">
-                        <TextBlock Text="❓" FontSize="11"/>
+                            ToolTip="{loc:Loc Key=ZView.Nav.Help, Default='Shortcuts (? / F1)'}">
+                        <Path Style="{StaticResource VecIcon}" Data="{StaticResource IconHelp}"/>
                     </Button>
 
-                    <!-- Settings Options Button -->
                     <Button Style="{StaticResource CaptionBtnStyle}"
-                            WindowChrome.IsHitTestVisibleInChrome="True"
                             Command="{Binding ToggleSettingsCommand}"
-                            ToolTip="{loc:Loc Key=ZView.Nav.Settings, Default='Cài đặt hiển thị (S)'}">
-                        <TextBlock Text="⚙️" FontSize="12"/>
+                            ToolTip="{loc:Loc Key=ZView.Nav.Settings, Default='Display Settings (S)'}">
+                        <Path Style="{StaticResource VecIcon}" Data="{StaticResource IconSettings}"/>
                     </Button>
 
-                    <Rectangle Width="1" Height="16" Fill="{DynamicResource ZeroUI.BorderSubtle}" Margin="4,0"/>
+                    <Rectangle Width="1" Height="16" Fill="{DynamicResource ZeroUI.BorderSubtle}" Margin="2,0"/>
 
                     <Button Style="{StaticResource CaptionBtnStyle}" Click="BtnMinimize_Click" ToolTip="Minimize">
-                        <TextBlock Text="─" FontSize="11" Margin="0,0,0,2"/>
+                        <Path Style="{StaticResource VecIconSm}" Data="{StaticResource IconMinimize}"/>
                     </Button>
                     <Button Style="{StaticResource CaptionBtnStyle}" Click="BtnMaximize_Click" ToolTip="Maximize / Restore">
-                        <TextBlock Text="□" FontSize="13"/>
+                        <Path Style="{StaticResource VecIconSm}" Data="{StaticResource IconMaximize}"/>
                     </Button>
                     <Button Style="{StaticResource CaptionCloseBtnStyle}" Click="BtnClose_Click" ToolTip="Close">
-                        <TextBlock Text="✕" FontSize="11"/>
+                        <Path Style="{StaticResource VecIconSm}" Data="{StaticResource IconClose}"/>
                     </Button>
                 </StackPanel>
 
-                <!-- Left: Branding & Dynamic Image Title -->
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
-                    <Image Source="pack://application:,,,/Resources/app.ico" Width="18" Height="18" Margin="0,0,8,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
+                <!-- Left: Brand & Active Image Title -->
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                    <Image Source="pack://application:,,,/Resources/app.ico" Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
                     <Border Background="{DynamicResource ZeroUI.PrimaryAccent}" CornerRadius="4" Padding="6,2" Margin="0,0,10,0">
-                        <TextBlock Text="{loc:Loc Key=ZView.Brand, Default='ZVIEW'}" Foreground="White" FontWeight="Bold" FontSize="11" VerticalAlignment="Center"/>
+                        <TextBlock Text="{loc:Loc Key=ZView.Brand, Default='ZVIEW'}" Foreground="{DynamicResource ZeroUI.SelectionForeground}" FontWeight="SemiBold" FontSize="10" VerticalAlignment="Center"/>
                     </Border>
-                    <TextBlock Text="{Binding TitleText}" Foreground="{DynamicResource ZeroUI.TextSecondary}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="620"/>
+                    <TextBlock Text="{Binding TitleText}" Foreground="{DynamicResource ZeroUI.TextSecondary}" FontSize="12" FontWeight="Medium" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="660"/>
                 </StackPanel>
             </DockPanel>
         </Border>
 
-        <!-- ================= ROW 1: PRIMARY VIEWER TOOLBAR ================= -->
+        <!-- ================= ROW 1: PRIMARY TOOLBAR ================= -->
         <Border Grid.Row="1"
                 Background="{DynamicResource ZeroUI.BgCard}"
-                BorderBrush="{DynamicResource ZeroUI.BorderDefault}"
+                BorderBrush="{DynamicResource ZeroUI.BorderSubtle}"
                 BorderThickness="0,0,0,1"
-                Padding="8,4"
+                Padding="10,4"
                 Visibility="{Binding IsFullScreen, Converter={StaticResource InvBoolToVis}}">
             <DockPanel LastChildFill="True">
-                <!-- Left Section: File Operations & Navigation -->
+                <!-- Left Section: File, Navigation & Transforms -->
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
-                    <!-- File Operations -->
-                    <Button Style="{StaticResource ToolbarBtnStyle}" Command="{Binding OpenFileCommand}" ToolTip="{loc:Loc Key=ZView.Nav.Open, Default='Mở tệp ảnh (Ctrl+O)'}">
+                    <Button Style="{StaticResource ToolbarBtnStyle}" Command="{Binding OpenFileCommand}" ToolTip="{loc:Loc Key=ZView.Nav.Open, Default='Open Image (Ctrl+O)'}">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="📁 "/>
-                            <TextBlock Text="{loc:Loc Key=ZView.Nav.OpenBtn, Default='Mở ảnh'}"/>
+                            <Path Style="{StaticResource VecIconSm}" Data="{StaticResource IconOpenFile}" Margin="0,0,6,0"/>
+                            <TextBlock Text="{loc:Loc Key=ZView.Nav.OpenBtn, Default='Open'}" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
-                    <Button Style="{StaticResource ToolbarBtnStyle}" Command="{Binding OpenFolderCommand}" ToolTip="{loc:Loc Key=ZView.Nav.OpenFolder, Default='Mở thư mục ảnh (Ctrl+Shift+O)'}">
+                    <Button Style="{StaticResource ToolbarBtnStyle}" Command="{Binding OpenFolderCommand}" Margin="4,0,0,0" ToolTip="{loc:Loc Key=ZView.Nav.OpenFolder, Default='Open Folder (Ctrl+Shift+O)'}">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="📂 "/>
-                            <TextBlock Text="{loc:Loc Key=ZView.Nav.OpenFolderBtn, Default='Thư mục'}"/>
+                            <Path Style="{StaticResource VecIconSm}" Data="{StaticResource IconOpenFolder}" Margin="0,0,6,0"/>
+                            <TextBlock Text="{loc:Loc Key=ZView.Nav.OpenFolderBtn, Default='Folder'}" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
 
-                    <Rectangle Width="1" Height="18" Fill="{DynamicResource ZeroUI.BorderDefault}" Margin="6,0"/>
+                    <Rectangle Width="1" Height="18" Fill="{DynamicResource ZeroUI.BorderSubtle}" Margin="8,0"/>
 
-                    <!-- Navigation -->
-                    <Button Style="{StaticResource ToolbarBtnStyle}" Command="{Binding PreviousCommand}" ToolTip="{loc:Loc Key=ZView.Nav.Prev, Default='Ảnh trước (← / Backspace)'}">
-                        <TextBlock Text="◀" FontSize="13"/>
+                    <Button Style="{StaticResource ToolbarBtnStyle}" Command="{Binding PreviousCommand}" ToolTip="{loc:Loc Key=ZView.Nav.Prev, Default='Previous Image'}">
+                        <Path Style="{StaticResource VecIcon}" Data="{StaticResource IconPrev}"/>
                     </Button>
-                    <Button Style="{StaticResource ToolbarBtnStyle}" Command="{Binding NextCommand}" ToolTip="{loc:Loc Key=ZView.Nav.Next, Default='Ảnh sau (→ / Space)'}">
-                        <TextBlock Text="▶" FontSize="13"/>
+                    <Button Style="{StaticResource ToolbarBtnStyle}" Command="{Binding NextCommand}" Margin="2,0,0,0" ToolTip="{loc:Loc Key=ZView.Nav.Next, Default='Next Image'}">
+                        <Path Style="{StaticResource VecIcon}" Data="{StaticResource IconNext}"/>
                     </Button>
 
-                    <Rectangle Width="1" Height="20" Fill="{DynamicResource ZeroUI.BorderDefault}" Margin="6,0"/>
+                    <Rectangle Width="1" Height="18" Fill="{DynamicResource ZeroUI.BorderSubtle}" Margin="8,0"/>
 
-                    <!-- View Transformations -->
-                    <Button Style="{StaticResource ToolbarBtnStyle}" Click="BtnFitToWindow_Click" ToolTip="{loc:Loc Key=ZView.Nav.Fit, Default='Vừa khung (F / Ctrl+0)'}">
-                        <TextBlock Text="⤢" FontSize="14" FontWeight="Bold"/>
+                    <Button Style="{StaticResource ToolbarBtnStyle}" Click="BtnFitToWindow_Click" ToolTip="{loc:Loc Key=ZView.Nav.Fit, Default='Fit Viewport (F)'}">
+                        <Path Style="{StaticResource VecIcon}" Data="{StaticResource IconFit}"/>
                     </Button>
-                    <Button Style="{StaticResource ToolbarBtnStyle}" Click="BtnActualSize_Click" ToolTip="{loc:Loc Key=ZView.Nav.ActualSize, Default='Kích thước gốc 100% (1 / Ctrl+1)'}">
-                        <TextBlock Text="1:1" FontSize="12" FontWeight="Bold"/>
+                    <Button Style="{StaticResource ToolbarBtnStyle}" Click="BtnActualSize_Click" Margin="2,0,0,0" ToolTip="{loc:Loc Key=ZView.Nav.ActualSize, Default='Actual Size 100% (1)'}">
+                        <TextBlock Text="1:1" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold"/>
                     </Button>
-                    <Button Style="{StaticResource ToolbarBtnStyle}" Click="BtnZoomIn_Click" ToolTip="Phóng to (+)">
-                        <TextBlock Text="🔍+" FontSize="13"/>
+                    <Button Style="{StaticResource ToolbarBtnStyle}" Click="BtnZoomOut_Click" Margin="2,0,0,0" ToolTip="{loc:Loc Key=ZView.Nav.ZoomOut, Default='Zoom Out (-)'}">
+                        <Path Style="{StaticResource VecIcon}" Data="{StaticResource IconZoomOut}"/>
                     </Button>
-                    <Button Style="{StaticResource ToolbarBtnStyle}" Click="BtnZoomOut_Click" ToolTip="Thu nhỏ (-)">
-                        <TextBlock Text="🔍-" FontSize="13"/>
+                    <Button Style="{StaticResource ToolbarBtnStyle}" Click="BtnZoomIn_Click" Margin="2,0,0,0" ToolTip="{loc:Loc Key=ZView.Nav.ZoomIn, Default='Zoom In (+)'}">
+                        <Path Style="{StaticResource VecIcon}" Data="{StaticResource IconZoomIn}"/>
                     </Button>
-                    <Button Style="{StaticResource ToolbarBtnStyle}" Click="BtnRotateCW_Click" ToolTip="{loc:Loc Key=ZView.Nav.RotateRight, Default='Xoay phải 90° (R)'}">
-                        <TextBlock Text="↻" FontSize="15" FontWeight="Bold"/>
+
+                    <Rectangle Width="1" Height="18" Fill="{DynamicResource ZeroUI.BorderSubtle}" Margin="8,0"/>
+
+                    <Button Style="{StaticResource ToolbarBtnStyle}" Click="BtnRotateCCW_Click" ToolTip="{loc:Loc Key=ZView.Nav.RotateLeft, Default='Rotate 90° Left (L)'}">
+                        <Path Style="{StaticResource VecIcon}" Data="{StaticResource IconRotateCCW}"/>
                     </Button>
-                    <Button Style="{StaticResource ToolbarBtnStyle}" Click="BtnFlipH_Click" ToolTip="{loc:Loc Key=ZView.Nav.FlipH, Default='Lật ngang (H)'}">
-                        <TextBlock Text="⇄" FontSize="14" FontWeight="Bold"/>
+                    <Button Style="{StaticResource ToolbarBtnStyle}" Click="BtnRotateCW_Click" Margin="2,0,0,0" ToolTip="{loc:Loc Key=ZView.Nav.RotateRight, Default='Rotate 90° Right (R)'}">
+                        <Path Style="{StaticResource VecIcon}" Data="{StaticResource IconRotateCW}"/>
+                    </Button>
+                    <Button Style="{StaticResource ToolbarBtnStyle}" Click="BtnFlipH_Click" Margin="2,0,0,0" ToolTip="{loc:Loc Key=ZView.Nav.FlipH, Default='Flip Horizontal (H)'}">
+                        <Path Style="{StaticResource VecIcon}" Data="{StaticResource IconFlipH}"/>
+                    </Button>
+                    <Button Style="{StaticResource ToolbarBtnStyle}" Click="BtnFlipV_Click" Margin="2,0,0,0" ToolTip="{loc:Loc Key=ZView.Nav.FlipV, Default='Flip Vertical (V)'}">
+                        <Path Style="{StaticResource VecIcon}" Data="{StaticResource IconFlipV}"/>
                     </Button>
                 </StackPanel>
 
-                <!-- Right Section: Zoom Indicator, HUD Controls & Drawers -->
+                <!-- Right Section: Zoom Readout, HUD Toggles, Actions & Drawers -->
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right">
-                    <!-- Zoom badge -->
-                    <Border Background="{DynamicResource ZeroUI.BgInput}" BorderBrush="{DynamicResource ZeroUI.BorderSubtle}" BorderThickness="1" CornerRadius="4" Padding="10,3" Margin="0,0,6,0" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding ZoomPercentageText}" Foreground="{DynamicResource ZeroUI.PrimaryAccent}" FontSize="12" FontWeight="SemiBold"/>
+                    <Border Background="{DynamicResource ZeroUI.BgInput}" BorderBrush="{DynamicResource ZeroUI.BorderSubtle}" BorderThickness="1" CornerRadius="4" Padding="8,3" Margin="0,0,4,0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding ZoomPercentageText}" Foreground="{DynamicResource ZeroUI.PrimaryAccent}" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold"/>
                     </Border>
 
-                    <Rectangle Width="1" Height="20" Fill="{DynamicResource ZeroUI.BorderDefault}" Margin="4,0"/>
+                    <Rectangle Width="1" Height="18" Fill="{DynamicResource ZeroUI.BorderSubtle}" Margin="6,0"/>
 
-                    <!-- HUD Toggles -->
-                    <ToggleButton Style="{StaticResource ToolbarToggleBtnStyle}" IsChecked="{Binding IsMiniMapEnabled}" ToolTip="{loc:Loc Key=ZView.Settings.MiniMap, Default='Radar MiniMap'}">
-                        <TextBlock Text="🗺️" FontSize="13"/>
+                    <ToggleButton Style="{StaticResource ToolbarToggleBtnStyle}" IsChecked="{Binding IsMiniMapEnabled}" ToolTip="{loc:Loc Key=ZView.Settings.MiniMap, Default='MiniMap Navigator'}">
+                        <Path Style="{StaticResource VecIcon}" Data="{StaticResource IconMiniMap}"/>
                     </ToggleButton>
-                    <ToggleButton Style="{StaticResource ToolbarToggleBtnStyle}" IsChecked="{Binding IsPixelGridEnabled}" ToolTip="{loc:Loc Key=ZView.Settings.PixelGrid, Default='Lưới điểm ảnh (Grid)'}">
-                        <TextBlock Text="▦" FontSize="14"/>
+                    <ToggleButton Style="{StaticResource ToolbarToggleBtnStyle}" IsChecked="{Binding IsPixelGridEnabled}" Margin="2,0,0,0" ToolTip="{loc:Loc Key=ZView.Settings.PixelGrid, Default='Pixel Grid'}">
+                        <Path Style="{StaticResource VecIcon}" Data="{StaticResource IconPixelGrid}"/>
                     </ToggleButton>
-                    <ToggleButton Style="{StaticResource ToolbarToggleBtnStyle}" IsChecked="{Binding IsLoupeEnabled}" ToolTip="Kính lúp nổi theo chuột (Z)">
-                        <TextBlock Text="🔍" FontSize="13"/>
+                    <ToggleButton Style="{StaticResource ToolbarToggleBtnStyle}" IsChecked="{Binding IsLoupeEnabled}" Margin="2,0,0,0" ToolTip="{loc:Loc Key=ZView.Nav.Loupe, Default='Floating Loupe (Z)'}">
+                        <Path Style="{StaticResource VecIcon}" Data="{StaticResource IconLoupe}"/>
                     </ToggleButton>
-                    <ToggleButton Style="{StaticResource ToolbarToggleBtnStyle}" IsChecked="{Binding IsFilterVisible}" ToolTip="Tìm kiếm &amp; Lọc ảnh (/ / Ctrl+F)">
-                        <TextBlock Text="🔎" FontSize="13"/>
+                    <ToggleButton Style="{StaticResource ToolbarToggleBtnStyle}" IsChecked="{Binding IsFilterVisible}" Margin="2,0,0,0" ToolTip="{loc:Loc Key=ZView.Nav.Filter, Default='Search &amp; Filter (/)'}">
+                        <Path Style="{StaticResource VecIcon}" Data="{StaticResource IconSearch}"/>
                     </ToggleButton>
-                    <ToggleButton Style="{StaticResource ToolbarToggleBtnStyle}" IsChecked="{Binding IsFilmstripVisible}" ToolTip="{loc:Loc Key=ZView.Nav.Filmstrip, Default='Bật/Tắt dải phim (B)'}">
-                        <TextBlock Text="🎞️" FontSize="13"/>
+                    <ToggleButton Style="{StaticResource ToolbarToggleBtnStyle}" IsChecked="{Binding IsFilmstripVisible}" Margin="2,0,0,0" ToolTip="{loc:Loc Key=ZView.Nav.Filmstrip, Default='Toggle Filmstrip (B)'}">
+                        <Path Style="{StaticResource VecIcon}" Data="{StaticResource IconFilmstrip}"/>
                     </ToggleButton>
 
-                    <Rectangle Width="1" Height="20" Fill="{DynamicResource ZeroUI.BorderDefault}" Margin="6,0"/>
+                    <Rectangle Width="1" Height="18" Fill="{DynamicResource ZeroUI.BorderSubtle}" Margin="6,0"/>
 
-                    <!-- Actions & Drawers -->
-                    <Button Style="{StaticResource ToolbarBtnStyle}" Command="{Binding PrintImageCommand}" ToolTip="{loc:Loc Key=ZView.Nav.Print, Default='In ảnh trực tiếp (Ctrl+P)'}">
-                        <TextBlock Text="🖨️" FontSize="13"/>
+                    <Button Style="{StaticResource ToolbarBtnStyle}" Command="{Binding PrintImageCommand}" ToolTip="{loc:Loc Key=ZView.Nav.Print, Default='Print Image (Ctrl+P)'}">
+                        <Path Style="{StaticResource VecIcon}" Data="{StaticResource IconPrint}"/>
                     </Button>
-                    <Button Style="{StaticResource ToolbarBtnStyle}" Command="{Binding CopyImageCommand}" ToolTip="Sao chép ảnh vào Clipboard (Ctrl+C)">
-                        <TextBlock Text="📋" FontSize="13"/>
+                    <Button Style="{StaticResource ToolbarBtnStyle}" Command="{Binding CopyImageCommand}" Margin="2,0,0,0" ToolTip="{loc:Loc Key=ZView.Nav.Copy, Default='Copy Image (Ctrl+C)'}">
+                        <Path Style="{StaticResource VecIcon}" Data="{StaticResource IconCopy}"/>
+                    </Button>
+                    <Button Style="{StaticResource ToolbarBtnStyle}" Command="{Binding DeleteFileCommand}" Margin="2,0,0,0" ToolTip="{loc:Loc Key=ZView.Nav.Delete, Default='Move to Recycle Bin (Delete)'}">
+                        <Path Style="{StaticResource VecIcon}" Data="{StaticResource IconTrash}"/>
                     </Button>
 
-                    <ToggleButton Style="{StaticResource ToolbarToggleBtnStyle}" IsChecked="{Binding IsMetadataDrawerOpen}" ToolTip="{loc:Loc Key=ZView.Nav.Info, Default='Thông số &amp; EXIF (I)'}">
-                        <TextBlock Text="ℹ️" FontSize="13"/>
+                    <Rectangle Width="1" Height="18" Fill="{DynamicResource ZeroUI.BorderSubtle}" Margin="6,0"/>
+
+                    <ToggleButton Style="{StaticResource ToolbarToggleBtnStyle}" IsChecked="{Binding IsMetadataDrawerOpen}" ToolTip="{loc:Loc Key=ZView.Nav.Info, Default='Telemetry &amp; EXIF (I)'}">
+                        <Path Style="{StaticResource VecIcon}" Data="{StaticResource IconInfo}"/>
                     </ToggleButton>
-                    <ToggleButton Style="{StaticResource ToolbarToggleBtnStyle}" IsChecked="{Binding IsSettingsDrawerOpen}" ToolTip="{loc:Loc Key=ZView.Nav.Settings, Default='Cài đặt hiển thị (S)'}">
-                        <TextBlock Text="⚙️" FontSize="13"/>
+                    <ToggleButton Style="{StaticResource ToolbarToggleBtnStyle}" IsChecked="{Binding IsSettingsDrawerOpen}" Margin="2,0,0,0" ToolTip="{loc:Loc Key=ZView.Nav.Settings, Default='Display Settings (S)'}">
+                        <Path Style="{StaticResource VecIcon}" Data="{StaticResource IconSettings}"/>
                     </ToggleButton>
-                    <Button Style="{StaticResource ToolbarBtnStyle}" Command="{Binding ToggleFullScreenCommand}" ToolTip="{loc:Loc Key=ZView.Nav.Fullscreen, Default='Toàn màn hình (F11)'}">
-                        <TextBlock Text="⛶" FontSize="14" FontWeight="Bold"/>
+                    <Button Style="{StaticResource ToolbarBtnStyle}" Command="{Binding ToggleFullScreenCommand}" Margin="2,0,0,0" ToolTip="{loc:Loc Key=ZView.Nav.Fullscreen, Default='Fullscreen (F11)'}">
+                        <Path Style="{StaticResource VecIcon}" Data="{StaticResource IconFullscreen}"/>
                     </Button>
                 </StackPanel>
             </DockPanel>
         </Border>
 
-        <!-- ================= ROW 2: MAIN VIEWPORT CANVAS ================= -->
+        <!-- ================= ROW 2: MAIN VIEWPORT CANVAS (4-STATE MATRIX) ================= -->
         <Grid Grid.Row="2">
-            <!-- 1. Ultra-High Performance GPU Image Viewer Canvas -->
+            <!-- State 1: Populated GPU Image Canvas -->
             <media:ZImageViewer x:Name="ImageViewer"
                                 Source="{Binding CurrentImageSource}"
                                 Zoom="{Binding CurrentZoom, Mode=TwoWay}"
@@ -351,227 +371,374 @@
                                 ShowPixelGrid="{Binding IsPixelGridEnabled}"
                                 ShowLoupe="{Binding IsLoupeEnabled}"
                                 ShowToolbar="False"
-                                ShowStatusBar="False"/>
+                                ShowStatusBar="False"
+                                HoverPixelChanged="ImageViewer_HoverPixelChanged"
+                                MouseLeave="ImageViewer_MouseLeave"/>
 
-            <!-- 2. Placeholder Welcome Screen if No Image Loaded (Auto-hides on image load) -->
-            <Border Background="{DynamicResource ZeroUI.BgPrimary}"
+            <!-- State 2: Empty State (with Drop Highlight & Recent History) -->
+            <Border Background="{DynamicResource ZeroUI.BgCard}"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
-                    Padding="36,28"
+                    Padding="32,28"
                     CornerRadius="12"
-                    BorderBrush="{DynamicResource ZeroUI.BorderDefault}"
-                    BorderThickness="1"
-                    Visibility="{Binding CurrentImageSource, Converter={StaticResource InvNullToVis}}">
-                <StackPanel HorizontalAlignment="Center" MaxWidth="540">
-                    <TextBlock Text="🖼️" FontSize="52" HorizontalAlignment="Center" Margin="0,0,0,14"/>
-                    <TextBlock Text="{loc:Loc Key=ZView.Title, Default='ZView — Trạm Quan Sát &amp; Phân Tích Ảnh Chuyên Sâu'}" 
-                               FontSize="18" FontWeight="Bold" Foreground="{DynamicResource ZeroUI.TextPrimary}" 
-                               HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,0,0,8"/>
-                    <TextBlock Text="{loc:Loc Key=ZView.Empty.DragDrop, Default='Kéo thả ảnh hoặc thư mục vào đây để duyệt'}" 
-                               FontSize="13" Foreground="{DynamicResource ZeroUI.TextSecondary}" 
-                               HorizontalAlignment="Center" TextAlignment="Center" Margin="0,0,0,20"/>
+                    BorderThickness="1.5"
+                    Visibility="{Binding ShowEmptyState, Converter={StaticResource BoolToVis}}">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="BorderBrush" Value="{DynamicResource ZeroUI.BorderDefault}"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsDragOver}" Value="True">
+                                <Setter Property="BorderBrush" Value="{DynamicResource ZeroUI.PrimaryAccent}"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
 
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,16">
+                <StackPanel HorizontalAlignment="Center" Width="480">
+                    <Border Width="48" Height="48" CornerRadius="10" Background="{DynamicResource ZeroUI.BgInput}" BorderBrush="{DynamicResource ZeroUI.BorderSubtle}" BorderThickness="1" HorizontalAlignment="Center" Margin="0,0,0,14">
+                        <Path Style="{StaticResource VecIcon}" Width="22" Height="22" Data="{StaticResource IconImage}" Stroke="{DynamicResource ZeroUI.PrimaryAccent}"/>
+                    </Border>
+
+                    <TextBlock Text="{loc:Loc Key=ZView.Title, Default='ZView — Image Workstation'}"
+                               FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextPrimary}"
+                               HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,0,0,6"/>
+
+                    <TextBlock Text="{loc:Loc Key=ZView.Empty.DragDrop, Default='Drag &amp; drop an image or folder here to inspect'}"
+                               FontSize="13" Foreground="{DynamicResource ZeroUI.TextSecondary}"
+                               HorizontalAlignment="Center" TextAlignment="Center" Margin="0,0,0,18"/>
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,14">
                         <zuib:ZButton Variant="Primary"
-                                     Command="{Binding OpenFileCommand}"
-                                     Height="36" Padding="18,6" Margin="0,0,10,0">
-                            <TextBlock Text="{loc:Loc Key=ZView.Empty.BrowseButton, Default='📁 Chọn tệp ảnh...'}"/>
+                                      Command="{Binding OpenFileCommand}"
+                                      Height="34" Padding="18,6" Margin="0,0,10,0">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Style="{StaticResource VecIconSm}" Data="{StaticResource IconOpenFile}" Stroke="{DynamicResource ZeroUI.SelectionForeground}" Margin="0,0,6,0"/>
+                                <TextBlock Text="{loc:Loc Key=ZView.Empty.BrowseButton, Default='Open Image'}" VerticalAlignment="Center"/>
+                            </StackPanel>
                         </zuib:ZButton>
                         <zuib:ZButton Variant="Secondary"
-                                     Command="{Binding OpenFolderCommand}"
-                                     Height="36" Padding="16,6">
-                            <TextBlock Text="{loc:Loc Key=ZView.Nav.OpenFolder, Default='📂 Mở thư mục...'}"/>
+                                      Command="{Binding OpenFolderCommand}"
+                                      Height="34" Padding="16,6">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Style="{StaticResource VecIconSm}" Data="{StaticResource IconOpenFolder}" Stroke="{DynamicResource ZeroUI.TextPrimary}" Margin="0,0,6,0"/>
+                                <TextBlock Text="{loc:Loc Key=ZView.Empty.BrowseFolderButton, Default='Open Folder'}" VerticalAlignment="Center"/>
+                            </StackPanel>
                         </zuib:ZButton>
                     </StackPanel>
 
-                    <TextBlock Text="{loc:Loc Key=ZView.Empty.SupportedFormats, Default='Hỗ trợ chuẩn 30+ định dạng: PNG, JPG, WEBP, AVIF, HEIC, TIFF, BMP, ICO, TGA, PSD, SVG, RAW/DNG...'}" 
-                               FontSize="11" Foreground="{DynamicResource ZeroUI.TextMuted}" 
-                               TextWrapping="Wrap" TextAlignment="Center" LineHeight="16" Margin="0,0,0,14"/>
+                    <TextBlock Text="{loc:Loc Key=ZView.Empty.SupportedFormats, Default='Supports 36+ formats: PNG, JPG, WEBP, JXL, AVIF, HEIC, SVG, PSD, EXR, HDR, QOI, TIFF, TGA, DDS, DNG, CR2, CR3, NEF, ARW...'}"
+                               FontSize="11" Foreground="{DynamicResource ZeroUI.TextMuted}"
+                               TextWrapping="Wrap" TextAlignment="Center" LineHeight="16"/>
 
-                    <!-- Recent Files History Section -->
-                    <Border Background="{DynamicResource ZeroUI.BgInput}" CornerRadius="8" Padding="14,10"
-                            Visibility="{Binding HasRecentItems, Converter={StaticResource BoolToVis}}">
-                        <StackPanel>
-                            <TextBlock Text="{loc:Loc Key=ZView.Empty.RecentFiles, Default='TỆP &amp; THƯ MỤC MỞ GẦN ĐÂY'}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource ZeroUI.TextMuted}" Margin="0,0,0,6"/>
-                            <ItemsControl ItemsSource="{Binding RecentItems}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Button Style="{StaticResource ToolbarBtnStyle}" 
+                    <!-- Recent Items Section (Flat divider separation per AS-S1) -->
+                    <StackPanel Visibility="{Binding HasRecentItems, Converter={StaticResource BoolToVis}}" Margin="0,18,0,0">
+                        <Rectangle Height="1" Fill="{DynamicResource ZeroUI.BorderSubtle}" Margin="0,0,0,12"/>
+                        <DockPanel LastChildFill="True" Margin="0,0,0,6">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource ToolbarBtnStyle}" Command="{Binding ClearRecentItemsCommand}" Height="22" Padding="6,2" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}">
+                                <TextBlock Text="{loc:Loc Key=ZView.Empty.ClearRecent, Default='Clear All'}"/>
+                            </Button>
+                            <TextBlock Text="{loc:Loc Key=ZView.Empty.RecentFiles, Default='RECENT ITEMS'}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextMuted}" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <ItemsControl ItemsSource="{Binding RecentItems}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel LastChildFill="True" Margin="0,1">
+                                        <Button DockPanel.Dock="Right"
+                                                Style="{StaticResource ToolbarBtnStyle}"
+                                                Command="{Binding DataContext.RemoveRecentItemCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                CommandParameter="{Binding}"
+                                                Width="24" Height="26" Padding="0"
+                                                ToolTip="Remove">
+                                            <Path Style="{StaticResource VecIconSm}" Width="10" Height="10" Data="{StaticResource IconClose}"/>
+                                        </Button>
+                                        <Button Style="{StaticResource ToolbarBtnStyle}"
                                                 Command="{Binding DataContext.OpenRecentItemCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                 CommandParameter="{Binding}"
-                                                HorizontalContentAlignment="Left"
-                                                Height="26" Margin="0,1" Padding="6,2">
-                                            <DockPanel LastChildFill="True">
-                                                <TextBlock Text="{Binding FormattedSize}" DockPanel.Dock="Right" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                                HorizontalContentAlignment="Stretch"
+                                                Height="26" Padding="8,2">
+                                            <DockPanel LastChildFill="True" Width="400">
+                                                <TextBlock Text="{Binding FormattedSize}" DockPanel.Dock="Right" FontFamily="Consolas" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}" Margin="8,0,0,0" VerticalAlignment="Center"/>
                                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding IconGlyph}" FontSize="11" Margin="0,0,6,0"/>
-                                                    <TextBlock Text="{Binding DisplayName}" FontSize="11" Foreground="{DynamicResource ZeroUI.TextPrimary}" TextTrimming="CharacterEllipsis" MaxWidth="340"/>
+                                                    <Path Width="12" Height="12" Margin="0,0,8,0">
+                                                        <Path.Style>
+                                                            <Style TargetType="Path" BasedOn="{StaticResource VecIconSm}">
+                                                                <Setter Property="Data" Value="{StaticResource IconFile}"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsDirectory}" Value="True">
+                                                                        <Setter Property="Data" Value="{StaticResource IconOpenFolder}"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Path.Style>
+                                                    </Path>
+                                                    <TextBlock Text="{Binding DisplayName}" FontSize="11" Foreground="{DynamicResource ZeroUI.TextPrimary}" TextTrimming="CharacterEllipsis" MaxWidth="310"/>
                                                 </StackPanel>
                                             </DockPanel>
                                         </Button>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                    </Border>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
                 </StackPanel>
             </Border>
 
-            <!-- Loading Spinner Indicator -->
+            <!-- State 3: Error State Card (Cause + Retry CTA per AS-12) -->
+            <Border Background="{DynamicResource ZeroUI.BgCard}"
+                    BorderBrush="{DynamicResource ZeroUI.Danger}"
+                    BorderThickness="1"
+                    CornerRadius="12"
+                    Padding="28,24"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Width="440"
+                    Visibility="{Binding HasLoadError, Converter={StaticResource BoolToVis}}">
+                <StackPanel HorizontalAlignment="Center">
+                    <Border Width="42" Height="42" CornerRadius="8" Background="{DynamicResource ZeroUI.BgInput}" HorizontalAlignment="Center" Margin="0,0,0,12">
+                        <Path Style="{StaticResource VecIcon}" Width="20" Height="20" Data="{StaticResource IconAlert}" Stroke="{DynamicResource ZeroUI.Danger}"/>
+                    </Border>
+                    <TextBlock Text="{loc:Loc Key=ZView.Error.Title, Default='Failed to decode image'}"
+                               FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextPrimary}" HorizontalAlignment="Center" Margin="0,0,0,6"/>
+                    <TextBlock Text="{Binding LoadErrorMessage}"
+                               FontSize="12" Foreground="{DynamicResource ZeroUI.TextSecondary}" TextWrapping="Wrap" TextAlignment="Center" Margin="0,0,0,18"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                        <zuib:ZButton Variant="Primary" Command="{Binding RetryLoadCommand}" Height="32" Padding="16,4" Margin="0,0,8,0">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Style="{StaticResource VecIconSm}" Data="{StaticResource IconRefresh}" Stroke="{DynamicResource ZeroUI.SelectionForeground}" Margin="0,0,6,0"/>
+                                <TextBlock Text="{loc:Loc Key=ZView.Error.Retry, Default='Retry'}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </zuib:ZButton>
+                        <zuib:ZButton Variant="Secondary" Command="{Binding OpenFileCommand}" Height="32" Padding="14,4">
+                            <TextBlock Text="{loc:Loc Key=ZView.Error.OpenOther, Default='Open Another'}" VerticalAlignment="Center"/>
+                        </zuib:ZButton>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- State 4: Delayed Loading Pill (>150ms) -->
             <Border Background="{DynamicResource ZeroUI.BgCard}"
                     BorderBrush="{DynamicResource ZeroUI.PrimaryAccent}"
                     BorderThickness="1"
                     CornerRadius="8"
-                    Padding="16,10"
+                    Padding="14,8"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
                     Visibility="{Binding IsLoading, Converter={StaticResource BoolToVis}}">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="{loc:Loc Key=ZView.Status.Loading, Default='⚡ Đang nạp ảnh...'}" Foreground="{DynamicResource ZeroUI.PrimaryAccent}" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"/>
-                </StackPanel>
+                <TextBlock Text="{loc:Loc Key=ZView.Status.Loading, Default='Decoding...'}" Foreground="{DynamicResource ZeroUI.PrimaryAccent}" FontWeight="SemiBold" FontSize="12"/>
             </Border>
 
-            <!-- Floating OSD (On-Screen Display) Banner -->
+            <!-- Drag-Over Floating Hint when Image is Already Loaded -->
+            <Border Background="{DynamicResource ZeroUI.BgCard}"
+                    BorderBrush="{DynamicResource ZeroUI.PrimaryAccent}"
+                    BorderThickness="1.5"
+                    CornerRadius="8"
+                    Padding="18,10"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    IsHitTestVisible="False">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding IsDragOver}" Value="True"/>
+                                    <Condition Binding="{Binding HasImage}" Value="True"/>
+                                </MultiDataTrigger.Conditions>
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </MultiDataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <TextBlock Text="{loc:Loc Key=ZView.Empty.DropReady, Default='Drop file or folder to open'}"
+                           Foreground="{DynamicResource ZeroUI.PrimaryAccent}" FontWeight="SemiBold" FontSize="13"/>
+            </Border>
+
+            <!-- Floating OSD Banner -->
             <Border HorizontalAlignment="Center"
                     VerticalAlignment="Top"
-                    Margin="0,20,0,0"
+                    Margin="0,16,0,0"
                     Background="{DynamicResource ZeroUI.BgCard}"
                     BorderBrush="{DynamicResource ZeroUI.PrimaryAccent}"
                     BorderThickness="1"
-                    CornerRadius="20"
-                    Padding="16,6"
+                    CornerRadius="6"
+                    Padding="14,5"
+                    IsHitTestVisible="False"
                     Visibility="{Binding IsOsdVisible, Converter={StaticResource BoolToVis}}">
                 <TextBlock Text="{Binding OsdText}" Foreground="{DynamicResource ZeroUI.TextPrimary}" FontSize="12" FontWeight="SemiBold"/>
             </Border>
 
-            <!-- Right Slide-In EXIF & Telemetry Drawer -->
+            <!-- Right Slide-In EXIF, Histogram & Telemetry Drawer -->
             <Border HorizontalAlignment="Right"
                     VerticalAlignment="Stretch"
-                    Width="330"
+                    Width="336"
                     Background="{DynamicResource ZeroUI.BgCard}"
                     BorderBrush="{DynamicResource ZeroUI.BorderDefault}"
                     BorderThickness="1,0,0,0"
                     Visibility="{Binding IsMetadataDrawerOpen, Converter={StaticResource BoolToVis}}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="16">
-                        <!-- Drawer Header -->
-                        <DockPanel LastChildFill="True" Margin="0,0,0,16">
-                            <Button DockPanel.Dock="Right" Style="{StaticResource ToolbarBtnStyle}" Command="{Binding ToggleMetadataCommand}" Content="✕" Width="26" Height="26"/>
-                            <TextBlock Text="{loc:Loc Key=ZView.Drawer.Title, Default='SIÊU DỮ LIỆU &amp; EXIF'}" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource ZeroUI.PrimaryAccent}" VerticalAlignment="Center"/>
+                        <DockPanel LastChildFill="True" Margin="0,0,0,14">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource ToolbarBtnStyle}" Command="{Binding ToggleMetadataCommand}" Width="26" Height="26" Padding="0">
+                                <Path Style="{StaticResource VecIconSm}" Data="{StaticResource IconClose}"/>
+                            </Button>
+                            <TextBlock Text="{loc:Loc Key=ZView.Drawer.Title, Default='METADATA &amp; TELEMETRY'}" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource ZeroUI.PrimaryAccent}" VerticalAlignment="Center"/>
                         </DockPanel>
 
-                        <!-- File Section -->
-                        <TextBlock Text="{loc:Loc Key=ZView.Drawer.BasicInfo, Default='THÔNG TIN TỆP CƠ BẢN'}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource ZeroUI.TextMuted}" Margin="0,0,0,8"/>
-                        <Border Background="{DynamicResource ZeroUI.BgInput}" CornerRadius="6" Padding="12" Margin="0,0,0,14">
-                            <StackPanel>
-                                <TextBlock Text="{Binding CurrentMetadata.FileName}" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextPrimary}" TextWrapping="Wrap" Margin="0,0,0,4"/>
-                                <TextBlock Text="{Binding CurrentMetadata.FileSizeFormatted}" FontSize="11" Foreground="{DynamicResource ZeroUI.TextSecondary}" Margin="0,0,0,4"/>
-                                <TextBlock Text="{Binding CurrentMetadata.FilePath}" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}" TextWrapping="Wrap"/>
+                        <!-- Histogram Scope Section -->
+                        <DockPanel LastChildFill="True" Margin="0,0,0,6">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <ToggleButton Style="{StaticResource CompactChipToggleStyle}" Content="RGB"
+                                              IsChecked="{Binding HistogramMode, Converter={StaticResource EqToBool}, ConverterParameter=Rgb}"
+                                              Command="{Binding SetHistogramModeCommand}" CommandParameter="Rgb" Margin="0,0,4,0"/>
+                                <ToggleButton Style="{StaticResource CompactChipToggleStyle}" Content="Luma"
+                                              IsChecked="{Binding HistogramMode, Converter={StaticResource EqToBool}, ConverterParameter=Luma}"
+                                              Command="{Binding SetHistogramModeCommand}" CommandParameter="Luma"/>
                             </StackPanel>
-                        </Border>
+                            <TextBlock Text="{loc:Loc Key=ZView.Drawer.Histogram, Default='HISTOGRAM SCOPE'}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextMuted}" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <media:ZHistogramScope Height="110"
+                                               ReadOnly="True"
+                                               ShowZoneHover="False"
+                                               ChannelMode="{Binding HistogramMode}"
+                                               RedChannel="{Binding CurrentHistogram.RedBins}"
+                                               GreenChannel="{Binding CurrentHistogram.GreenBins}"
+                                               BlueChannel="{Binding CurrentHistogram.BlueBins}"
+                                               LumaChannel="{Binding CurrentHistogram.LuminanceBins}"
+                                               ShadowClipPercent="{Binding CurrentHistogram.ShadowClipPercent}"
+                                               HighlightClipPercent="{Binding CurrentHistogram.HighlightClipPercent}"
+                                               Margin="0,0,0,6"/>
+                        <Grid Margin="0,0,0,14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="{Binding CurrentHistogram.AverageLuminance, StringFormat='Luma: {0:F1}'}" FontFamily="Consolas" FontSize="10" Foreground="{DynamicResource ZeroUI.TextSecondary}"/>
+                            <TextBlock Grid.Column="1" Text="{Binding CurrentHistogram.ShadowClipPercent, StringFormat='Shd: {0:F1}%'}" FontFamily="Consolas" FontSize="10" Foreground="{DynamicResource ZeroUI.TextSecondary}" HorizontalAlignment="Center"/>
+                            <TextBlock Grid.Column="2" Text="{Binding CurrentHistogram.HighlightClipPercent, StringFormat='Hi: {0:F1}%'}" FontFamily="Consolas" FontSize="10" Foreground="{DynamicResource ZeroUI.TextSecondary}" HorizontalAlignment="Right"/>
+                        </Grid>
+
+                        <Rectangle Height="1" Fill="{DynamicResource ZeroUI.BorderSubtle}" Margin="0,0,0,12"/>
+
+                        <!-- File Section -->
+                        <TextBlock Text="{loc:Loc Key=ZView.Drawer.BasicInfo, Default='FILE DETAILS'}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextMuted}" Margin="0,0,0,6"/>
+                        <StackPanel Margin="0,0,0,12">
+                            <TextBlock Text="{Binding CurrentMetadata.FileName}" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource ZeroUI.TextPrimary}" TextWrapping="Wrap" Margin="0,0,0,3"/>
+                            <TextBlock Text="{Binding CurrentMetadata.FileSizeFormatted}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource ZeroUI.TextSecondary}" Margin="0,0,0,3"/>
+                            <TextBlock Text="{Binding CurrentMetadata.FilePath}" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}" TextWrapping="Wrap"/>
+                        </StackPanel>
+
+                        <Rectangle Height="1" Fill="{DynamicResource ZeroUI.BorderSubtle}" Margin="0,0,0,12"/>
 
                         <!-- Image Dimensions Section -->
-                        <TextBlock Text="{loc:Loc Key=ZView.Status.Dimensions, Default='KÍCH THƯỚC &amp; ĐỘ PHÂN GIẢI'}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource ZeroUI.TextMuted}" Margin="0,0,0,8"/>
-                        <Border Background="{DynamicResource ZeroUI.BgInput}" CornerRadius="6" Padding="12" Margin="0,0,0,14">
+                        <TextBlock Text="{loc:Loc Key=ZView.Status.Dimensions, Default='DIMENSIONS &amp; FORMAT'}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextMuted}" Margin="0,0,0,8"/>
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,0,8">
+                                <TextBlock Text="Width" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
+                                <TextBlock Text="{Binding CurrentMetadata.PixelWidth, StringFormat='{}{0} px'}" FontFamily="Consolas" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Row="0" Grid.Column="1" Margin="0,0,0,8">
+                                <TextBlock Text="Height" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
+                                <TextBlock Text="{Binding CurrentMetadata.PixelHeight, StringFormat='{}{0} px'}" FontFamily="Consolas" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
+                            </StackPanel>
+
+                            <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,0,8">
+                                <TextBlock Text="Aspect Ratio" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
+                                <TextBlock Text="{Binding CurrentMetadata.AspectRatio}" FontFamily="Consolas" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Row="1" Grid.Column="1" Margin="0,0,0,8">
+                                <TextBlock Text="Megapixels" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
+                                <TextBlock Text="{Binding CurrentMetadata.Megapixels}" FontFamily="Consolas" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
+                            </StackPanel>
+
+                            <StackPanel Grid.Row="2" Grid.Column="0">
+                                <TextBlock Text="Color / Depth" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
+                                <TextBlock Text="{Binding CurrentMetadata.BitsPerPixel, StringFormat='{}{0} bpp'}" FontFamily="Consolas" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Row="2" Grid.Column="1">
+                                <TextBlock Text="Density" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
+                                <TextBlock Text="{Binding CurrentMetadata.DpiX, StringFormat='{}{0} DPI'}" FontFamily="Consolas" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
+                            </StackPanel>
+                        </Grid>
+
+                        <Rectangle Height="1" Fill="{DynamicResource ZeroUI.BorderSubtle}" Margin="0,0,0,12"/>
+
+                        <!-- Camera EXIF Section -->
+                        <TextBlock Text="{loc:Loc Key=ZView.Drawer.ExifData, Default='CAMERA TELEMETRY (EXIF)'}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextMuted}" Margin="0,0,0,8"/>
+                        <StackPanel Margin="0,0,0,12">
+                            <StackPanel Margin="0,0,0,6">
+                                <TextBlock Text="{loc:Loc Key=ZView.Drawer.Camera, Default='Camera:'}" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
+                                <TextBlock Text="{Binding CurrentMetadata.CameraModel, FallbackValue='-'}" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
+                            </StackPanel>
+                            <StackPanel Margin="0,0,0,6">
+                                <TextBlock Text="{loc:Loc Key=ZView.Drawer.Lens, Default='Lens:'}" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
+                                <TextBlock Text="{Binding CurrentMetadata.LensModel, FallbackValue='-'}" FontSize="11" Foreground="{DynamicResource ZeroUI.TextSecondary}"/>
+                            </StackPanel>
+                            <StackPanel Margin="0,0,0,8">
+                                <TextBlock Text="{loc:Loc Key=ZView.Drawer.DateTaken, Default='Date Taken:'}" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
+                                <TextBlock Text="{Binding CurrentMetadata.DateTaken, FallbackValue='-'}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource ZeroUI.TextSecondary}"/>
+                            </StackPanel>
+
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto"/>
-                                    <RowDefinition Height="Auto"/>
-                                    <RowDefinition Height="Auto"/>
-                                </Grid.RowDefinitions>
-
-                                <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,0,8">
-                                    <TextBlock Text="Width" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
-                                    <TextBlock Text="{Binding CurrentMetadata.PixelWidth, StringFormat='{}{0} px'}" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="ISO" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
+                                    <TextBlock Text="{Binding CurrentMetadata.Iso, FallbackValue='-'}" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.Success}"/>
                                 </StackPanel>
-                                <StackPanel Grid.Row="0" Grid.Column="1" Margin="0,0,0,8">
-                                    <TextBlock Text="Height" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
-                                    <TextBlock Text="{Binding CurrentMetadata.PixelHeight, StringFormat='{}{0} px'}" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="Aperture" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
+                                    <TextBlock Text="{Binding CurrentMetadata.FNumber, FallbackValue='-'}" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.Warning}"/>
                                 </StackPanel>
-
-                                <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,0,8">
-                                    <TextBlock Text="Aspect Ratio" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
-                                    <TextBlock Text="{Binding CurrentMetadata.AspectRatio}" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Shutter" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
+                                    <TextBlock Text="{Binding CurrentMetadata.ExposureTime, FallbackValue='-'}" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/>
                                 </StackPanel>
-                                <StackPanel Grid.Row="1" Grid.Column="1" Margin="0,0,0,8">
-                                    <TextBlock Text="Megapixels" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
-                                    <TextBlock Text="{Binding CurrentMetadata.Megapixels}" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
-                                </StackPanel>
-
-                                <StackPanel Grid.Row="2" Grid.Column="0">
-                                    <TextBlock Text="Bit Depth" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
-                                    <TextBlock Text="{Binding CurrentMetadata.BitsPerPixel, StringFormat='{}{0} bpp'}" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
-                                </StackPanel>
-                                <StackPanel Grid.Row="2" Grid.Column="1">
-                                    <TextBlock Text="Density" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
-                                    <TextBlock Text="{Binding CurrentMetadata.DpiX, StringFormat='{}{0} DPI'}" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
+                                <StackPanel Grid.Column="3">
+                                    <TextBlock Text="Focal" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
+                                    <TextBlock Text="{Binding CurrentMetadata.FocalLength, FallbackValue='-'}" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
                                 </StackPanel>
                             </Grid>
-                        </Border>
+                        </StackPanel>
 
-                        <!-- Camera EXIF Section -->
-                        <TextBlock Text="{loc:Loc Key=ZView.Drawer.ExifData, Default='THÔNG SỐ MÁY ẢNH (EXIF)'}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource ZeroUI.TextMuted}" Margin="0,0,0,8"/>
-                        <Border Background="{DynamicResource ZeroUI.BgInput}" CornerRadius="6" Padding="12" Margin="0,0,0,14">
-                            <StackPanel>
-                                <StackPanel Margin="0,0,0,6">
-                                    <TextBlock Text="{loc:Loc Key=ZView.Drawer.Camera, Default='Thiết bị:'}" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
-                                    <TextBlock Text="{Binding CurrentMetadata.CameraModel, FallbackValue='N/A'}" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
-                                </StackPanel>
-                                <StackPanel Margin="0,0,0,6">
-                                    <TextBlock Text="{loc:Loc Key=ZView.Drawer.Lens, Default='Ống kính:'}" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
-                                    <TextBlock Text="{Binding CurrentMetadata.LensModel, FallbackValue='N/A'}" FontSize="11" Foreground="{DynamicResource ZeroUI.TextSecondary}"/>
-                                </StackPanel>
+                        <Rectangle Height="1" Fill="{DynamicResource ZeroUI.BorderSubtle}" Margin="0,0,0,12"/>
 
-                                <Grid Margin="0,4,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0">
-                                        <TextBlock Text="ISO" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
-                                        <TextBlock Text="{Binding CurrentMetadata.Iso, FallbackValue='-'}" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.Success}"/>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="1">
-                                        <TextBlock Text="Aperture" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
-                                        <TextBlock Text="{Binding CurrentMetadata.FNumber, FallbackValue='-'}" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.Warning}"/>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="2">
-                                        <TextBlock Text="Shutter" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
-                                        <TextBlock Text="{Binding CurrentMetadata.ExposureTime, FallbackValue='-'}" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/>
-                                    </StackPanel>
-                                </Grid>
-                            </StackPanel>
-                        </Border>
-
-                        <!-- Engine & Hardware Telemetry Section -->
-                        <TextBlock Text="HIỆU NĂNG &amp; ENGINE ZERO" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource ZeroUI.TextMuted}" Margin="0,0,0,8"/>
-                        <Border Background="{DynamicResource ZeroUI.BgInput}" CornerRadius="6" Padding="12" Margin="0,0,0,14">
-                            <StackPanel>
-                                <DockPanel Margin="0,0,0,6">
-                                    <TextBlock Text="I/O Kernel:" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
-                                    <TextBlock Text="{Binding CurrentMetadata.DecodeEngineInfo}" HorizontalAlignment="Right" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.Success}"/>
-                                </DockPanel>
-                                <DockPanel Margin="0,0,0,6">
-                                    <TextBlock Text="Decode Latency:" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
-                                    <TextBlock Text="{Binding CurrentMetadata.DecodeLatencyMs, StringFormat='{}{0} ms'}" HorizontalAlignment="Right" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/>
-                                </DockPanel>
-                                <DockPanel>
-                                    <TextBlock Text="Color Inspector:" FontSize="10" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
-                                    <TextBlock Text="ZeroPrimitives FastHex + Span" HorizontalAlignment="Right" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextSecondary}"/>
-                                </DockPanel>
-                            </StackPanel>
-                        </Border>
+                        <!-- Engine & Cache Telemetry -->
+                        <TextBlock Text="{loc:Loc Key=ZView.Drawer.Engine, Default='ENGINE &amp; CACHE'}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextMuted}" Margin="0,0,0,8"/>
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,5">
+                                <TextBlock Text="Decoder:" FontSize="11" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
+                                <TextBlock Text="{Binding CurrentMetadata.DecodeEngineInfo}" HorizontalAlignment="Right" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.Success}"/>
+                            </DockPanel>
+                            <DockPanel Margin="0,0,0,5">
+                                <TextBlock Text="Latency:" FontSize="11" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
+                                <TextBlock Text="{Binding CurrentMetadata.DecodeLatencyMs, StringFormat='{}{0:F2} ms'}" HorizontalAlignment="Right" FontFamily="Consolas" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/>
+                            </DockPanel>
+                            <DockPanel>
+                                <TextBlock Text="Memory Cache:" FontSize="11" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
+                                <TextBlock Text="{Binding CacheUsageText}" HorizontalAlignment="Right" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource ZeroUI.TextSecondary}"/>
+                            </DockPanel>
+                        </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
             </Border>
 
-
-            <!-- Right Slide-In Settings & Display Options Drawer -->
+            <!-- Right Slide-In Settings & Options Drawer -->
             <Border HorizontalAlignment="Right"
                     VerticalAlignment="Stretch"
                     Width="320"
@@ -581,370 +748,356 @@
                     Visibility="{Binding IsSettingsDrawerOpen, Converter={StaticResource BoolToVis}}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="16">
-                        <!-- Header -->
-                        <DockPanel LastChildFill="True" Margin="0,0,0,16">
-                            <Button DockPanel.Dock="Right" Style="{StaticResource ToolbarBtnStyle}" Command="{Binding ToggleSettingsCommand}" Content="✕" Width="26" Height="26"/>
-                            <TextBlock Text="{loc:Loc Key=ZView.Settings.Title, Default='CÀI ĐẶT &amp; TÙY CHỌN'}" FontWeight="Bold" FontSize="12" Foreground="{DynamicResource ZeroUI.PrimaryAccent}" VerticalAlignment="Center"/>
+                        <DockPanel LastChildFill="True" Margin="0,0,0,14">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource ToolbarBtnStyle}" Command="{Binding ToggleSettingsCommand}" Width="26" Height="26" Padding="0">
+                                <Path Style="{StaticResource VecIconSm}" Data="{StaticResource IconClose}"/>
+                            </Button>
+                            <TextBlock Text="{loc:Loc Key=ZView.Settings.Title, Default='DISPLAY SETTINGS'}" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource ZeroUI.PrimaryAccent}" VerticalAlignment="Center"/>
                         </DockPanel>
 
                         <!-- Filmstrip Group -->
-                        <TextBlock Text="{loc:Loc Key=ZView.Settings.FilmstripGroup, Default='DẢI PHIM THUMBNAIL PHÍA DƯỚI'}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource ZeroUI.TextMuted}" Margin="0,0,0,8"/>
-                        <Border Background="{DynamicResource ZeroUI.BgInput}" CornerRadius="6" Padding="12" Margin="0,0,0,14">
-                            <StackPanel>
-                                <DockPanel Margin="0,0,0,10">
-                                    <CheckBox IsChecked="{Binding IsFilmstripVisible}" Content="{loc:Loc Key=ZView.Settings.ShowFilmstrip, Default='Hiển thị thanh dải phim (B)'}" Foreground="{DynamicResource ZeroUI.TextPrimary}" FontSize="12" VerticalAlignment="Center"/>
-                                </DockPanel>
-                                <DockPanel Margin="0,0,0,10">
-                                    <CheckBox IsChecked="{Binding ShowThumbnailFileName}" Content="{loc:Loc Key=ZView.Settings.ShowFileName, Default='Hiển thị tên tệp dưới ảnh'}" Foreground="{DynamicResource ZeroUI.TextPrimary}" FontSize="12" VerticalAlignment="Center"/>
-                                </DockPanel>
-                                <StackPanel Margin="0,4,0,0">
-                                    <DockPanel LastChildFill="True" Margin="0,0,0,4">
-                                        <TextBlock Text="{Binding ThumbnailCardSize, StringFormat='{}{0:F0} px'}" DockPanel.Dock="Right" Foreground="{DynamicResource ZeroUI.PrimaryAccent}" FontWeight="Bold" FontSize="11"/>
-                                        <TextBlock Text="{loc:Loc Key=ZView.Settings.ThumbnailSize, Default='Kích thước thẻ:'}" FontSize="11" Foreground="{DynamicResource ZeroUI.TextSecondary}"/>
-                                    </DockPanel>
-                                    <Slider Value="{Binding ThumbnailCardSize}" Minimum="48.0" Maximum="140.0" SmallChange="4.0" LargeChange="16.0"/>
-                                </StackPanel>
-                            </StackPanel>
-                        </Border>
+                        <TextBlock Text="{loc:Loc Key=ZView.Settings.FilmstripGroup, Default='BOTTOM FILMSTRIP'}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextMuted}" Margin="0,0,0,8"/>
+                        <StackPanel Margin="0,0,0,14">
+                            <CheckBox IsChecked="{Binding IsFilmstripVisible}" Content="{loc:Loc Key=ZView.Settings.ShowFilmstrip, Default='Show Filmstrip Bar (B)'}" Foreground="{DynamicResource ZeroUI.TextPrimary}" FontSize="12" Margin="0,0,0,8"/>
+                            <CheckBox IsChecked="{Binding ShowThumbnailFileName}" Content="{loc:Loc Key=ZView.Settings.ShowFileName, Default='Show filenames under thumbnails'}" Foreground="{DynamicResource ZeroUI.TextPrimary}" FontSize="12" Margin="0,0,0,10"/>
+                            <DockPanel LastChildFill="True" Margin="0,0,0,4">
+                                <TextBlock Text="{Binding ThumbnailCardSize, StringFormat='{}{0:F0} px'}" DockPanel.Dock="Right" FontFamily="Consolas" Foreground="{DynamicResource ZeroUI.PrimaryAccent}" FontWeight="SemiBold" FontSize="11"/>
+                                <TextBlock Text="{loc:Loc Key=ZView.Settings.ThumbnailSize, Default='Thumbnail Size:'}" FontSize="11" Foreground="{DynamicResource ZeroUI.TextSecondary}"/>
+                            </DockPanel>
+                            <Slider Value="{Binding ThumbnailCardSize}" Minimum="48.0" Maximum="140.0" SmallChange="4.0" LargeChange="16.0"/>
+                        </StackPanel>
+
+                        <Rectangle Height="1" Fill="{DynamicResource ZeroUI.BorderSubtle}" Margin="0,0,0,12"/>
 
                         <!-- HUD Group -->
-                        <TextBlock Text="{loc:Loc Key=ZView.Settings.HudGroup, Default='CÔNG CỤ HỖ TRỢ TRỰC QUAN (HUD)'}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource ZeroUI.TextMuted}" Margin="0,0,0,8"/>
-                        <Border Background="{DynamicResource ZeroUI.BgInput}" CornerRadius="6" Padding="12" Margin="0,0,0,14">
-                            <StackPanel>
-                                <DockPanel Margin="0,0,0,10">
-                                    <CheckBox IsChecked="{Binding IsMiniMapEnabled}" Content="{loc:Loc Key=ZView.Settings.MiniMap, Default='Radar MiniMap'}" Foreground="{DynamicResource ZeroUI.TextPrimary}" FontSize="12" VerticalAlignment="Center"/>
-                                </DockPanel>
-                                <DockPanel Margin="0,0,0,4">
-                                    <CheckBox IsChecked="{Binding IsPixelGridEnabled}" Content="{loc:Loc Key=ZView.Settings.PixelGrid, Default='Lưới điểm ảnh (Grid)'}" Foreground="{DynamicResource ZeroUI.TextPrimary}" FontSize="12" VerticalAlignment="Center"/>
-                                </DockPanel>
-                            </StackPanel>
-                        </Border>
+                        <TextBlock Text="{loc:Loc Key=ZView.Settings.HudGroup, Default='VIEWPORT OVERLAYS (HUD)'}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextMuted}" Margin="0,0,0,8"/>
+                        <StackPanel Margin="0,0,0,14">
+                            <CheckBox IsChecked="{Binding IsMiniMapEnabled}" Content="{loc:Loc Key=ZView.Settings.MiniMap, Default='MiniMap Navigator'}" Foreground="{DynamicResource ZeroUI.TextPrimary}" FontSize="12" Margin="0,0,0,8"/>
+                            <CheckBox IsChecked="{Binding IsPixelGridEnabled}" Content="{loc:Loc Key=ZView.Settings.PixelGrid, Default='Forensic Pixel Grid'}" Foreground="{DynamicResource ZeroUI.TextPrimary}" FontSize="12"/>
+                        </StackPanel>
+
+                        <Rectangle Height="1" Fill="{DynamicResource ZeroUI.BorderSubtle}" Margin="0,0,0,12"/>
 
                         <!-- Theme & Appearance Group -->
-                        <TextBlock Text="{loc:Loc Key=ZView.Settings.ThemeGroup, Default='GIAO DIỆN &amp; MÀU SẮC'}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource ZeroUI.TextMuted}" Margin="0,0,0,8"/>
-                        <Border Background="{DynamicResource ZeroUI.BgInput}" CornerRadius="6" Padding="12" Margin="0,0,0,14">
-                            <StackPanel>
-                                <DockPanel Margin="0,0,0,12">
-                                    <CheckBox IsChecked="{Binding IsDarkMode}" Content="{loc:Loc Key=ZView.Settings.DarkMode, Default='Chế độ nền tối (Dark Theme)'}" Foreground="{DynamicResource ZeroUI.TextPrimary}" FontSize="12" VerticalAlignment="Center"/>
-                                </DockPanel>
-
-                                <!-- Language Selection ComboBox -->
-                                <StackPanel Margin="0,0,0,12">
-                                    <TextBlock Text="{loc:Loc Key=ZView.Settings.LanguageLabel, Default='Ngôn ngữ hiển thị (Language):'}"
-                                               FontSize="11" Foreground="{DynamicResource ZeroUI.TextSecondary}" Margin="0,0,0,6"/>
-                                    <ComboBox ItemsSource="{Binding SupportedLanguages}"
-                                              SelectedItem="{Binding SelectedLanguage}"
-                                              Background="{DynamicResource ZeroUI.BgCard}"
-                                              Foreground="{DynamicResource ZeroUI.TextPrimary}"
-                                              BorderBrush="{DynamicResource ZeroUI.BorderDefault}"
-                                              Padding="8,5" Height="30">
-                                        <ComboBox.ItemTemplate>
-                                            <DataTemplate>
-                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding Flag}" Margin="0,0,6,0" FontSize="12"/>
-                                                    <TextBlock Text="{Binding DisplayName}" FontSize="12" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
-                                                </StackPanel>
-                                            </DataTemplate>
-                                        </ComboBox.ItemTemplate>
-                                    </ComboBox>
+                        <TextBlock Text="{loc:Loc Key=ZView.Settings.ThemeGroup, Default='APPEARANCE &amp; LANGUAGE'}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextMuted}" Margin="0,0,0,8"/>
+                        <StackPanel Margin="0,0,0,14">
+                            <CheckBox IsChecked="{Binding IsDarkMode}" Content="{loc:Loc Key=ZView.Settings.DarkMode, Default='Dark Theme'}" Foreground="{DynamicResource ZeroUI.TextPrimary}" FontSize="12" Margin="0,0,0,10"/>
+                            <TextBlock Text="{loc:Loc Key=ZView.Settings.LanguageLabel, Default='Language:'}" FontSize="11" Foreground="{DynamicResource ZeroUI.TextSecondary}" Margin="0,0,0,6"/>
+                            <ComboBox ItemsSource="{Binding SupportedLanguages}"
+                                      SelectedItem="{Binding SelectedLanguage}"
+                                      Background="{DynamicResource ZeroUI.BgInput}"
+                                      Foreground="{DynamicResource ZeroUI.TextPrimary}"
+                                      BorderBrush="{DynamicResource ZeroUI.BorderDefault}"
+                                      Padding="8,4" Height="30" Margin="0,0,0,10">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding DisplayName}" FontSize="12" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <Button Style="{StaticResource ToolbarBtnStyle}" Command="{Binding OpenSkinStudioCommand}"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Height="30"
+                                    BorderBrush="{DynamicResource ZeroUI.BorderDefault}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Style="{StaticResource VecIconSm}" Data="{StaticResource IconPalette}" Margin="0,0,6,0"/>
+                                    <TextBlock Text="{loc:Loc Key=ZView.Nav.SkinStudio, Default='Skin Studio Palette'}" FontSize="11" Foreground="{DynamicResource ZeroUI.TextPrimary}" VerticalAlignment="Center"/>
                                 </StackPanel>
-                                <Button Style="{StaticResource ToolbarBtnStyle}" Command="{Binding OpenSkinStudioCommand}"
-                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                                        Padding="10,6" Margin="0,4,0,0" ToolTip="Tùy chỉnh bảng màu giao diện nâng cao">
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="🎨 " FontSize="12"/>
-                                        <TextBlock Text="{loc:Loc Key=ZView.Nav.SkinStudio, Default='Bảng Màu Skin Studio...'}" FontSize="11" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
-                                    </StackPanel>
-                                </Button>
-                            </StackPanel>
-                        </Border>
+                            </Button>
+                        </StackPanel>
+
+                        <Rectangle Height="1" Fill="{DynamicResource ZeroUI.BorderSubtle}" Margin="0,0,0,12"/>
 
                         <!-- System Integration Group -->
-                        <TextBlock Text="{loc:Loc Key=ZView.Settings.SystemGroup, Default='TÍCH HỢP HỆ THỐNG (WINDOWS SHELL)'}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource ZeroUI.TextMuted}" Margin="0,0,0,8"/>
-                        <Border Background="{DynamicResource ZeroUI.BgInput}" CornerRadius="6" Padding="12" Margin="0,0,0,14">
-                            <StackPanel>
-                                <DockPanel Margin="0,0,0,8">
-                                    <CheckBox IsChecked="{Binding IsContextMenuRegistered}"
-                                              Command="{Binding ToggleContextMenuCommand}"
-                                              Content="{loc:Loc Key=ZView.Settings.ContextMenu, Default='Menu chuột phải Windows Explorer'}"
-                                              Foreground="{DynamicResource ZeroUI.TextPrimary}"
-                                              FontWeight="SemiBold"
-                                              FontSize="12"
-                                              VerticalAlignment="Center"/>
-                                </DockPanel>
-                                <TextBlock Text="{loc:Loc Key=ZView.Settings.ContextMenuDesc, Default='Tích hợp tùy chọn \'Xem bằng ZView\' vào menu ngữ cảnh chuột phải của tệp ảnh và thư mục'}"
-                                           TextWrapping="Wrap"
-                                           FontSize="11"
-                                           Foreground="{DynamicResource ZeroUI.TextSecondary}"
-                                           Margin="0,0,0,10"/>
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="8"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <Button Grid.Column="0"
-                                            Style="{StaticResource ToolbarBtnStyle}"
-                                            Command="{Binding RegisterContextMenuCommand}"
-                                            Padding="8,5"
-                                            HorizontalAlignment="Stretch"
-                                            HorizontalContentAlignment="Center">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="📌 " FontSize="11"/>
-                                            <TextBlock Text="{loc:Loc Key=ZView.Settings.ContextMenuRegister, Default='Đăng ký'}" FontSize="11"/>
-                                        </StackPanel>
-                                    </Button>
-                                    <Button Grid.Column="2"
-                                            Style="{StaticResource ToolbarBtnStyle}"
-                                            Command="{Binding UnregisterContextMenuCommand}"
-                                            Padding="8,5"
-                                            HorizontalAlignment="Stretch"
-                                            HorizontalContentAlignment="Center">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="🗑️ " FontSize="11"/>
-                                            <TextBlock Text="{loc:Loc Key=ZView.Settings.ContextMenuUnregister, Default='Hủy bỏ'}" FontSize="11"/>
-                                        </StackPanel>
-                                    </Button>
-                                </Grid>
-                            </StackPanel>
-                        </Border>
+                        <TextBlock Text="{loc:Loc Key=ZView.Settings.SystemGroup, Default='WINDOWS INTEGRATION'}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextMuted}" Margin="0,0,0,8"/>
+                        <StackPanel>
+                            <CheckBox IsChecked="{Binding IsContextMenuRegistered}"
+                                      Command="{Binding ToggleContextMenuCommand}"
+                                      Content="{loc:Loc Key=ZView.Settings.ContextMenu, Default='Explorer Context Menu'}"
+                                      Foreground="{DynamicResource ZeroUI.TextPrimary}"
+                                      FontWeight="SemiBold" FontSize="12" Margin="0,0,0,6"/>
+                            <TextBlock Text="{loc:Loc Key=ZView.Settings.ContextMenuDesc, Default='Add ZView quick-open entry to Windows Explorer right-click menu.'}"
+                                       TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource ZeroUI.TextSecondary}" Margin="0,0,0,10"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Button Grid.Column="0" Style="{StaticResource ToolbarBtnStyle}" Command="{Binding RegisterContextMenuCommand}"
+                                        BorderBrush="{DynamicResource ZeroUI.BorderDefault}" HorizontalAlignment="Stretch">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Style="{StaticResource VecIconSm}" Data="{StaticResource IconPin}" Margin="0,0,5,0"/>
+                                        <TextBlock Text="{loc:Loc Key=ZView.Settings.ContextMenuRegister, Default='Register'}" FontSize="11" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button Grid.Column="2" Style="{StaticResource ToolbarBtnStyle}" Command="{Binding UnregisterContextMenuCommand}"
+                                        BorderBrush="{DynamicResource ZeroUI.BorderDefault}" HorizontalAlignment="Stretch">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Style="{StaticResource VecIconSm}" Data="{StaticResource IconTrash}" Margin="0,0,5,0"/>
+                                        <TextBlock Text="{loc:Loc Key=ZView.Settings.ContextMenuUnregister, Default='Unregister'}" FontSize="11" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+                        </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
             </Border>
         </Grid>
 
-        <!-- ================= ROW 3: BOTTOM FILMSTRIP ================= -->
+        <!-- ================= ROW 3: VIRTUALIZED FILMSTRIP & FILTER/SORT BAR ================= -->
         <Border Grid.Row="3"
                 Background="{DynamicResource ZeroUI.BgCard}"
-                BorderBrush="{DynamicResource ZeroUI.BorderDefault}"
+                BorderBrush="{DynamicResource ZeroUI.BorderSubtle}"
                 BorderThickness="0,1,0,0"
-                Height="{Binding ThumbnailCardSize, ConverterParameter=22, Converter={x:Null}}"
-                MinHeight="64"
                 Visibility="{Binding IsFilmstripVisible, Converter={StaticResource BoolToVis}}">
             <DockPanel LastChildFill="True">
-                <!-- Search & Quick Filter Floating Bar -->
-                <Border DockPanel.Dock="Top" Background="{DynamicResource ZeroUI.BgInput}" Padding="8,3" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource ZeroUI.BorderDefault}"
+                <!-- Search & Sort Floating Bar -->
+                <Border DockPanel.Dock="Top" Background="{DynamicResource ZeroUI.BgInput}" Padding="10,4" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource ZeroUI.BorderSubtle}"
                         Visibility="{Binding IsFilterVisible, Converter={StaticResource BoolToVis}}">
                     <DockPanel LastChildFill="True">
-                        <Button DockPanel.Dock="Right" Style="{StaticResource ToolbarBtnStyle}" Command="{Binding ToggleFilterCommand}" Content="✕" Width="20" Height="20" Margin="4,0,0,0"/>
-                        <TextBlock Text="🔎" FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
-                        <TextBox Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
+                        <!-- Right: Sort Controls + Close -->
+                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                            <ToggleButton Style="{StaticResource CompactChipToggleStyle}" Content="{loc:Loc Key=ZView.Sort.Name, Default='Name'}"
+                                          IsChecked="{Binding CurrentSortBy, Converter={StaticResource EqToBool}, ConverterParameter=Name}"
+                                          Command="{Binding SetSortByCommand}" CommandParameter="Name" Margin="0,0,2,0"/>
+                            <ToggleButton Style="{StaticResource CompactChipToggleStyle}" Content="{loc:Loc Key=ZView.Sort.Date, Default='Date'}"
+                                          IsChecked="{Binding CurrentSortBy, Converter={StaticResource EqToBool}, ConverterParameter=DateModified}"
+                                          Command="{Binding SetSortByCommand}" CommandParameter="DateModified" Margin="0,0,2,0"/>
+                            <ToggleButton Style="{StaticResource CompactChipToggleStyle}" Content="{loc:Loc Key=ZView.Sort.Size, Default='Size'}"
+                                          IsChecked="{Binding CurrentSortBy, Converter={StaticResource EqToBool}, ConverterParameter=FileSize}"
+                                          Command="{Binding SetSortByCommand}" CommandParameter="FileSize" Margin="0,0,2,0"/>
+                            <ToggleButton Style="{StaticResource CompactChipToggleStyle}" Content="{loc:Loc Key=ZView.Sort.Ext, Default='Type'}"
+                                          IsChecked="{Binding CurrentSortBy, Converter={StaticResource EqToBool}, ConverterParameter=Extension}"
+                                          Command="{Binding SetSortByCommand}" CommandParameter="Extension" Margin="0,0,6,0"/>
+
+                            <Button Style="{StaticResource ToolbarBtnStyle}" Command="{Binding ToggleSortDirectionCommand}" Height="24" MinWidth="24" Padding="4,0" ToolTip="{loc:Loc Key=ZView.Sort.DirectionTip, Default='Reverse sort direction'}">
+                                <Path>
+                                    <Path.Style>
+                                        <Style TargetType="Path" BasedOn="{StaticResource VecIconSm}">
+                                            <Setter Property="Data" Value="{StaticResource IconSortAsc}"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsSortDescending}" Value="True">
+                                                    <Setter Property="Data" Value="{StaticResource IconSortDesc}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Path.Style>
+                                </Path>
+                            </Button>
+
+                            <Button Style="{StaticResource ToolbarBtnStyle}" Command="{Binding ToggleFilterCommand}" Width="24" Height="24" Padding="0" Margin="6,0,0,0">
+                                <Path Style="{StaticResource VecIconSm}" Width="11" Height="11" Data="{StaticResource IconClose}"/>
+                            </Button>
+                        </StackPanel>
+
+                        <Path Style="{StaticResource VecIconSm}" Data="{StaticResource IconSearch}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                        <TextBox x:Name="FilterSearchBox"
+                                 Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
                                  Background="Transparent" BorderThickness="0" Foreground="{DynamicResource ZeroUI.TextPrimary}"
-                                 FontSize="11" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                 CaretBrush="{DynamicResource ZeroUI.PrimaryAccent}"
+                                 FontSize="12" VerticalAlignment="Center" Margin="0,0,12,0"/>
                     </DockPanel>
                 </Border>
 
-                <ListBox x:Name="FilmstripList"
-                         ItemsSource="{Binding FilteredItems}"
-                         SelectedItem="{Binding CurrentItem, Mode=OneWay}"
-                         SelectionChanged="FilmstripList_SelectionChanged"
-                         Background="Transparent"
-                         BorderThickness="0"
-                         ScrollViewer.HorizontalScrollBarVisibility="Auto"
-                         ScrollViewer.VerticalScrollBarVisibility="Disabled">
-                    <ListBox.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <StackPanel Orientation="Horizontal"/>
-                        </ItemsPanelTemplate>
-                    </ListBox.ItemsPanel>
-                    <ListBox.ItemContainerStyle>
-                        <Style TargetType="ListBoxItem">
-                            <Setter Property="Padding" Value="3"/>
-                            <Setter Property="Margin" Value="2,3"/>
-                            <Setter Property="Background" Value="Transparent"/>
-                            <Setter Property="BorderBrush" Value="Transparent"/>
-                            <Setter Property="BorderThickness" Value="2"/>
-                            <Setter Property="Cursor" Value="Hand"/>
-                            <Setter Property="Template">
-                                <Setter.Value>
-                                    <ControlTemplate TargetType="ListBoxItem">
-                                        <Border x:Name="itemBorder"
-                                                Background="{TemplateBinding Background}"
-                                                BorderBrush="{TemplateBinding BorderBrush}"
-                                                BorderThickness="{TemplateBinding BorderThickness}"
-                                                CornerRadius="6"
-                                                Padding="{TemplateBinding Padding}">
-                                            <ContentPresenter/>
-                                        </Border>
-                                        <ControlTemplate.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="itemBorder" Property="BorderBrush" Value="{DynamicResource ZeroUI.PrimaryAccent}"/>
-                                                <Setter TargetName="itemBorder" Property="Background" Value="{DynamicResource ZeroUI.BgHover}"/>
-                                            </Trigger>
-                                            <Trigger Property="IsSelected" Value="True">
-                                                <Setter TargetName="itemBorder" Property="BorderBrush" Value="{DynamicResource ZeroUI.PrimaryAccent}"/>
-                                                <Setter TargetName="itemBorder" Property="Background" Value="{DynamicResource ZeroUI.SelectionBackground}"/>
-                                            </Trigger>
-                                        </ControlTemplate.Triggers>
-                                    </ControlTemplate>
-                                </Setter.Value>
-                            </Setter>
-                        </Style>
-                    </ListBox.ItemContainerStyle>
-                    <ListBox.ItemTemplate>
-                        <DataTemplate>
-                            <Grid Width="{Binding DataContext.ThumbnailCardSize, RelativeSource={RelativeSource AncestorType=ListBox}}"
-                                  Height="{Binding DataContext.ThumbnailCardSize, RelativeSource={RelativeSource AncestorType=ListBox}}">
-                                <!-- Background Card & Thumbnail -->
-                                <Border Background="{DynamicResource ZeroUI.BgInput}" CornerRadius="4">
-                                    <Grid>
-                                        <!-- Fallback Loading Icon -->
-                                        <TextBlock Text="🖼️" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.3"
-                                                   Visibility="{Binding Thumbnail, Converter={StaticResource InvNullToVis}}"/>
-                                        <!-- Real Loaded Thumbnail -->
-                                        <Image Source="{Binding Thumbnail}" Stretch="Uniform" RenderOptions.BitmapScalingMode="LowQuality"
-                                               Visibility="{Binding Thumbnail, Converter={StaticResource NullToVis}}"/>
-                                    </Grid>
-                                </Border>
+                <Grid Height="{Binding ThumbnailCardSize, Converter={StaticResource AddOffsetConverter}, ConverterParameter=18}" MinHeight="66">
+                    <ListBox x:Name="FilmstripList"
+                             ItemsSource="{Binding FilteredItems}"
+                             SelectedItem="{Binding CurrentItem, Mode=OneWay}"
+                             SelectionChanged="FilmstripList_SelectionChanged"
+                             VirtualizingPanel.IsVirtualizing="True"
+                             VirtualizingPanel.VirtualizationMode="Recycling"
+                             VirtualizingPanel.ScrollUnit="Pixel"
+                             Background="Transparent"
+                             BorderThickness="0"
+                             ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                             ScrollViewer.VerticalScrollBarVisibility="Disabled">
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <VirtualizingStackPanel Orientation="Horizontal"/>
+                            </ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="Padding" Value="3"/>
+                                <Setter Property="Margin" Value="2,3"/>
+                                <Setter Property="Background" Value="Transparent"/>
+                                <Setter Property="BorderBrush" Value="Transparent"/>
+                                <Setter Property="BorderThickness" Value="2"/>
+                                <Setter Property="Cursor" Value="Hand"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="itemBorder"
+                                                    Background="{TemplateBinding Background}"
+                                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                                    CornerRadius="6"
+                                                    Padding="{TemplateBinding Padding}">
+                                                <ContentPresenter/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="itemBorder" Property="BorderBrush" Value="{DynamicResource ZeroUI.PrimaryAccent}"/>
+                                                    <Setter TargetName="itemBorder" Property="Background" Value="{DynamicResource ZeroUI.BgHover}"/>
+                                                </Trigger>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="itemBorder" Property="BorderBrush" Value="{DynamicResource ZeroUI.PrimaryAccent}"/>
+                                                    <Setter TargetName="itemBorder" Property="Background" Value="{DynamicResource ZeroUI.SelectionBackground}"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Width="{Binding DataContext.ThumbnailCardSize, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                      Height="{Binding DataContext.ThumbnailCardSize, RelativeSource={RelativeSource AncestorType=ListBox}}">
+                                    <Border Background="{DynamicResource ZeroUI.BgInput}" CornerRadius="4">
+                                        <Grid>
+                                            <Path Style="{StaticResource VecIcon}" Data="{StaticResource IconImage}" Opacity="0.28" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                  Visibility="{Binding Thumbnail, Converter={StaticResource InvNullToVis}}"/>
+                                            <Image Source="{Binding Thumbnail}" Stretch="Uniform" RenderOptions.BitmapScalingMode="LowQuality"
+                                                   Visibility="{Binding Thumbnail, Converter={StaticResource NullToVis}}"/>
+                                        </Grid>
+                                    </Border>
 
-                                <!-- Filename Badge -->
-                                <Border Background="{DynamicResource ZeroUI.BgCard}"
-                                        Opacity="0.9"
-                                        VerticalAlignment="Bottom"
-                                        CornerRadius="0,0,4,4"
-                                        Padding="4,2"
-                                        Visibility="{Binding DataContext.ShowThumbnailFileName, RelativeSource={RelativeSource AncestorType=ListBox}, Converter={StaticResource BoolToVis}}">
-                                    <TextBlock Text="{Binding FileName}" FontSize="9" Foreground="{DynamicResource ZeroUI.TextSecondary}" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"/>
-                                </Border>
-                            </Grid>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
+                                    <Border Background="{DynamicResource ZeroUI.BgCard}"
+                                            Opacity="0.9"
+                                            VerticalAlignment="Bottom"
+                                            CornerRadius="0,0,4,4"
+                                            Padding="4,2"
+                                            Visibility="{Binding DataContext.ShowThumbnailFileName, RelativeSource={RelativeSource AncestorType=ListBox}, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Text="{Binding FileName}" FontSize="9" Foreground="{DynamicResource ZeroUI.TextSecondary}" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"/>
+                                    </Border>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+
+                    <!-- Empty Filter Match State (AS-12) -->
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                Visibility="{Binding HasEmptyFilterResults, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="{loc:Loc Key=ZView.Filter.Empty, Default='No images match the active filter'}" FontSize="12" Foreground="{DynamicResource ZeroUI.TextMuted}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                        <zuib:ZButton Variant="Secondary" Command="{Binding ResetFilterCommand}" Height="26" Padding="10,2">
+                            <TextBlock Text="{loc:Loc Key=ZView.Filter.Reset, Default='Clear Filter'}" FontSize="11"/>
+                        </zuib:ZButton>
+                    </StackPanel>
+                </Grid>
             </DockPanel>
         </Border>
 
-        <!-- ================= ROW 4: BOTTOM STATUSBAR ================= -->
+        <!-- ================= ROW 4: STATUSBAR WITH LIVE PIXEL PROBE ================= -->
         <Border Grid.Row="4"
                 Background="{DynamicResource ZeroUI.BgCard}"
-                BorderBrush="{DynamicResource ZeroUI.BorderDefault}"
+                BorderBrush="{DynamicResource ZeroUI.BorderSubtle}"
                 BorderThickness="0,1,0,0"
                 Padding="12,4"
                 Visibility="{Binding IsFullScreen, Converter={StaticResource InvBoolToVis}}">
             <DockPanel LastChildFill="True">
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-                    <TextBlock Text="← / → (Nav) · Ctrl+P (Print) · F (Fit) · 1 (1:1) · R/L (Rotate) · Z (Loupe) · B (Filmstrip) · I (EXIF) · S (Settings) · ? (Help)"
-                               FontSize="11" Foreground="{DynamicResource ZeroUI.TextMuted}"/>
+                    <!-- Live Pixel Color Probe -->
+                    <StackPanel Orientation="Horizontal" Visibility="{Binding HasHoverPixel, Converter={StaticResource BoolToVis}}" Margin="0,0,12,0" VerticalAlignment="Center">
+                        <Border Width="11" Height="11" CornerRadius="2" BorderBrush="{DynamicResource ZeroUI.BorderDefault}" BorderThickness="1"
+                                Background="{Binding HoverPixelColor, Converter={StaticResource ColorToBrush}}" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding HoverPixelText}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource ZeroUI.TextPrimary}" VerticalAlignment="Center"/>
+                    </StackPanel>
+
+                    <Border Background="{DynamicResource ZeroUI.BgInput}" BorderBrush="{DynamicResource ZeroUI.BorderSubtle}" BorderThickness="1" CornerRadius="4" Padding="7,1" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding EngineBadgeText}" FontFamily="Consolas" FontSize="10" Foreground="{DynamicResource ZeroUI.PrimaryAccent}" FontWeight="SemiBold"/>
+                    </Border>
                 </StackPanel>
 
-                <TextBlock Text="{Binding StatusText}" FontSize="11" Foreground="{DynamicResource ZeroUI.TextSecondary}" TextTrimming="CharacterEllipsis"/>
+                <TextBlock Text="{Binding StatusText}" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource ZeroUI.TextSecondary}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
             </DockPanel>
         </Border>
 
         <!-- ================= DIALOG OVERLAYS ================= -->
 
-        <!-- 1. GitHub Update Dialog Modal Overlay -->
-        <Border Grid.RowSpan="5" Background="#80000000" Visibility="{Binding IsUpdateDialogOpen, Converter={StaticResource BoolToVis}}">
-            <Border Background="{DynamicResource ZeroUI.BgCard}" BorderBrush="{DynamicResource ZeroUI.PrimaryAccent}" BorderThickness="1.5" CornerRadius="12"
-                    Width="480" MaxHeight="420" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="24">
-                <DockPanel LastChildFill="True">
-                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,16">
-                        <Button DockPanel.Dock="Right" Style="{StaticResource ToolbarBtnStyle}" Command="{Binding CloseUpdateDialogCommand}" Content="✕" Width="26" Height="26"/>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="🚀 " FontSize="18"/>
-                            <TextBlock Text="BẢN CẬP NHẬT MỚI TỪ GITHUB" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource ZeroUI.PrimaryAccent}" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </DockPanel>
-
-                    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
-                        <zuib:ZButton Variant="Secondary" Command="{Binding CloseUpdateDialogCommand}" Content="Đóng" Margin="0,0,10,0" Height="32" Padding="14,4"/>
-                        <zuib:ZButton Variant="Primary" Click="BtnDownloadUpdate_Click" Content="Tải &amp; Cập nhật qua ZUpdate" Height="32" Padding="16,4"/>
+        <!-- 1. GitHub Update Dialog -->
+        <Border Grid.RowSpan="5" Background="{DynamicResource ZeroUI.BgPrimary}" Opacity="0.65" Visibility="{Binding IsUpdateDialogOpen, Converter={StaticResource BoolToVis}}"/>
+        <Border Grid.RowSpan="5"
+                Background="{DynamicResource ZeroUI.BgCard}" BorderBrush="{DynamicResource ZeroUI.PrimaryAccent}" BorderThickness="1" CornerRadius="10"
+                Width="480" MaxHeight="420" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="22"
+                Visibility="{Binding IsUpdateDialogOpen, Converter={StaticResource BoolToVis}}">
+            <DockPanel LastChildFill="True">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource ToolbarBtnStyle}" Command="{Binding CloseUpdateDialogCommand}" Width="26" Height="26" Padding="0">
+                        <Path Style="{StaticResource VecIconSm}" Data="{StaticResource IconClose}"/>
+                    </Button>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Path Style="{StaticResource VecIcon}" Data="{StaticResource IconUpdate}" Stroke="{DynamicResource ZeroUI.PrimaryAccent}" Margin="0,0,8,0"/>
+                        <TextBlock Text="GITHUB RELEASE UPDATE" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource ZeroUI.PrimaryAccent}" VerticalAlignment="Center"/>
                     </StackPanel>
-
-                    <Border Background="{DynamicResource ZeroUI.BgInput}" CornerRadius="8" Padding="14">
-                        <ScrollViewer VerticalScrollBarVisibility="Auto">
-                            <StackPanel>
-                                <DockPanel Margin="0,0,0,8">
-                                    <TextBlock Text="Phiên bản mới:" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
-                                    <TextBlock Text="{Binding AvailableUpdate.LatestVersion}" HorizontalAlignment="Right" FontWeight="Bold" Foreground="{DynamicResource ZeroUI.Success}"/>
-                                </DockPanel>
-                                <DockPanel Margin="0,0,0,8">
-                                    <TextBlock Text="Tiêu đề Release:" FontSize="11" Foreground="{DynamicResource ZeroUI.TextSecondary}"/>
-                                    <TextBlock Text="{Binding AvailableUpdate.ReleaseTitle}" HorizontalAlignment="Right" FontSize="11" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
-                                </DockPanel>
-                                <TextBlock Text="Ghi chú phát hành (Changelog):" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource ZeroUI.TextMuted}" Margin="0,6,0,4"/>
-                                <TextBlock Text="{Binding AvailableUpdate.ReleaseNotes}" FontSize="11" Foreground="{DynamicResource ZeroUI.TextSecondary}" TextWrapping="Wrap"/>
-                            </StackPanel>
-                        </ScrollViewer>
-                    </Border>
                 </DockPanel>
-            </Border>
+
+                <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+                    <zuib:ZButton Variant="Secondary" Command="{Binding CloseUpdateDialogCommand}" Content="Close" Margin="0,0,8,0" Height="32" Padding="14,4"/>
+                    <zuib:ZButton Variant="Primary" Click="BtnDownloadUpdate_Click" Content="Install via ZUpdate" Height="32" Padding="16,4"/>
+                </StackPanel>
+
+                <Border Background="{DynamicResource ZeroUI.BgInput}" BorderBrush="{DynamicResource ZeroUI.BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="14">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,8">
+                                <TextBlock Text="Latest Version:" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
+                                <TextBlock Text="{Binding AvailableUpdate.LatestVersion}" HorizontalAlignment="Right" FontFamily="Consolas" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.Success}"/>
+                            </DockPanel>
+                            <DockPanel Margin="0,0,0,8">
+                                <TextBlock Text="Release:" FontSize="11" Foreground="{DynamicResource ZeroUI.TextSecondary}"/>
+                                <TextBlock Text="{Binding AvailableUpdate.ReleaseTitle}" HorizontalAlignment="Right" FontSize="11" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
+                            </DockPanel>
+                            <TextBlock Text="Release Notes:" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.TextMuted}" Margin="0,6,0,4"/>
+                            <TextBlock Text="{Binding AvailableUpdate.ReleaseNotes}" FontSize="11" Foreground="{DynamicResource ZeroUI.TextSecondary}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+            </DockPanel>
         </Border>
 
-        <!-- 2. Shortcut Cheat Sheet Modal Overlay -->
-        <Border Grid.RowSpan="5" Background="#80000000" Visibility="{Binding IsShortcutDialogOpen, Converter={StaticResource BoolToVis}}">
-            <Border Background="{DynamicResource ZeroUI.BgCard}" BorderBrush="{DynamicResource ZeroUI.BorderDefault}" BorderThickness="1.5" CornerRadius="12"
-                    Width="560" MaxHeight="520" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="24">
-                <DockPanel LastChildFill="True">
-                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,16">
-                        <Button DockPanel.Dock="Right" Style="{StaticResource ToolbarBtnStyle}" Command="{Binding ToggleShortcutDialogCommand}" Content="✕" Width="26" Height="26"/>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="⌨️ " FontSize="18"/>
-                            <TextBlock Text="SƠ ĐỒ PHÍM TẮT THAO TÁC (CHEAT SHEET)" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource ZeroUI.PrimaryAccent}" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </DockPanel>
-
-                    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
-                        <zuib:ZButton Variant="Primary" Command="{Binding ToggleShortcutDialogCommand}" Content="Đã hiểu" Height="32" Padding="20,4"/>
+        <!-- 2. Shortcut Cheat Sheet Modal -->
+        <Border Grid.RowSpan="5" Background="{DynamicResource ZeroUI.BgPrimary}" Opacity="0.65" Visibility="{Binding IsShortcutDialogOpen, Converter={StaticResource BoolToVis}}"/>
+        <Border Grid.RowSpan="5"
+                Background="{DynamicResource ZeroUI.BgCard}" BorderBrush="{DynamicResource ZeroUI.BorderDefault}" BorderThickness="1" CornerRadius="10"
+                Width="540" MaxHeight="520" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="22"
+                Visibility="{Binding IsShortcutDialogOpen, Converter={StaticResource BoolToVis}}">
+            <DockPanel LastChildFill="True">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource ToolbarBtnStyle}" Command="{Binding ToggleShortcutDialogCommand}" Width="26" Height="26" Padding="0">
+                        <Path Style="{StaticResource VecIconSm}" Data="{StaticResource IconClose}"/>
+                    </Button>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Path Style="{StaticResource VecIcon}" Data="{StaticResource IconKeyboard}" Stroke="{DynamicResource ZeroUI.PrimaryAccent}" Margin="0,0,8,0"/>
+                        <TextBlock Text="KEYBOARD SHORTCUTS" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource ZeroUI.PrimaryAccent}" VerticalAlignment="Center"/>
                     </StackPanel>
-
-                    <Border Background="{DynamicResource ZeroUI.BgInput}" CornerRadius="8" Padding="14">
-                        <ScrollViewer VerticalScrollBarVisibility="Auto">
-                            <StackPanel>
-                                <Grid Margin="0,0,0,6">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                    <TextBlock Text="← / PageUp / Back" FontWeight="Bold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/>
-                                    <TextBlock Grid.Column="1" Text="Ảnh liền trước" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
-                                </Grid>
-                                <Grid Margin="0,0,0,6">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                    <TextBlock Text="→ / PageDown / Space" FontWeight="Bold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/>
-                                    <TextBlock Grid.Column="1" Text="Ảnh tiếp theo" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
-                                </Grid>
-                                <Grid Margin="0,0,0,6">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                    <TextBlock Text="F / Ctrl+0" FontWeight="Bold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/>
-                                    <TextBlock Grid.Column="1" Text="Vừa khung nhìn (Fit to window)" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
-                                </Grid>
-                                <Grid Margin="0,0,0,6">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                    <TextBlock Text="1 / Ctrl+1" FontWeight="Bold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/>
-                                    <TextBlock Grid.Column="1" Text="Kích thước gốc 100% (1:1 Actual Size)" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
-                                </Grid>
-                                <Grid Margin="0,0,0,6">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                    <TextBlock Text="R / L" FontWeight="Bold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/>
-                                    <TextBlock Grid.Column="1" Text="Xoay ảnh 90° Phải / Trái" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
-                                </Grid>
-                                <Grid Margin="0,0,0,6">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                    <TextBlock Text="Z" FontWeight="Bold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/>
-                                    <TextBlock Grid.Column="1" Text="Bật / Tắt kính lúp nổi (Loupe HUD)" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
-                                </Grid>
-                                <Grid Margin="0,0,0,6">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                    <TextBlock Text="Ctrl + F" FontWeight="Bold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/>
-                                    <TextBlock Grid.Column="1" Text="Tìm kiếm &amp; Lọc nhanh trên dải phim" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
-                                </Grid>
-                                <Grid Margin="0,0,0,6">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                    <TextBlock Text="Ctrl + P" FontWeight="Bold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/>
-                                    <TextBlock Grid.Column="1" Text="In ảnh trực tiếp (Print Dialog)" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
-                                </Grid>
-                                <Grid Margin="0,0,0,6">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                    <TextBlock Text="I / S / B" FontWeight="Bold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/>
-                                    <TextBlock Grid.Column="1" Text="Bật/Tắt Siêu dữ liệu / Cài đặt / Dải phim" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
-                                </Grid>
-                                <Grid Margin="0,0,0,6">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                    <TextBlock Text="F11" FontWeight="Bold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/>
-                                    <TextBlock Grid.Column="1" Text="Chế độ toàn màn hình (Fullscreen)" Foreground="{DynamicResource ZeroUI.TextPrimary}"/>
-                                </Grid>
-                            </StackPanel>
-                        </ScrollViewer>
-                    </Border>
                 </DockPanel>
-            </Border>
+
+                <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+                    <zuib:ZButton Variant="Primary" Command="{Binding ToggleShortcutDialogCommand}" Content="Close" Height="32" Padding="20,4"/>
+                </StackPanel>
+
+                <Border Background="{DynamicResource ZeroUI.BgInput}" BorderBrush="{DynamicResource ZeroUI.BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="14">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,7"><Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="← / PageUp / Backspace" FontFamily="Consolas" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/><TextBlock Grid.Column="1" Text="Previous image" Foreground="{DynamicResource ZeroUI.TextPrimary}"/></Grid>
+                            <Grid Margin="0,0,0,7"><Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="→ / PageDown / Space" FontFamily="Consolas" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/><TextBlock Grid.Column="1" Text="Next image" Foreground="{DynamicResource ZeroUI.TextPrimary}"/></Grid>
+                            <Grid Margin="0,0,0,7"><Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="Home / End" FontFamily="Consolas" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/><TextBlock Grid.Column="1" Text="First / Last image" Foreground="{DynamicResource ZeroUI.TextPrimary}"/></Grid>
+                            <Grid Margin="0,0,0,7"><Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="F / Ctrl+0" FontFamily="Consolas" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/><TextBlock Grid.Column="1" Text="Fit image to window" Foreground="{DynamicResource ZeroUI.TextPrimary}"/></Grid>
+                            <Grid Margin="0,0,0,7"><Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="1 / Ctrl+1" FontFamily="Consolas" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/><TextBlock Grid.Column="1" Text="Actual size 100% (1:1)" Foreground="{DynamicResource ZeroUI.TextPrimary}"/></Grid>
+                            <Grid Margin="0,0,0,7"><Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="R / L" FontFamily="Consolas" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/><TextBlock Grid.Column="1" Text="Rotate 90° Right / Left" Foreground="{DynamicResource ZeroUI.TextPrimary}"/></Grid>
+                            <Grid Margin="0,0,0,7"><Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="H / V" FontFamily="Consolas" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/><TextBlock Grid.Column="1" Text="Flip Horizontal / Vertical" Foreground="{DynamicResource ZeroUI.TextPrimary}"/></Grid>
+                            <Grid Margin="0,0,0,7"><Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="Z" FontFamily="Consolas" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/><TextBlock Grid.Column="1" Text="Toggle Floating Loupe HUD" Foreground="{DynamicResource ZeroUI.TextPrimary}"/></Grid>
+                            <Grid Margin="0,0,0,7"><Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="/ / Ctrl+F" FontFamily="Consolas" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/><TextBlock Grid.Column="1" Text="Filter &amp; Sort Filmstrip" Foreground="{DynamicResource ZeroUI.TextPrimary}"/></Grid>
+                            <Grid Margin="0,0,0,7"><Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="Ctrl+O / Ctrl+Shift+O" FontFamily="Consolas" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/><TextBlock Grid.Column="1" Text="Open File / Open Folder" Foreground="{DynamicResource ZeroUI.TextPrimary}"/></Grid>
+                            <Grid Margin="0,0,0,7"><Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="Ctrl+C / Ctrl+Shift+C" FontFamily="Consolas" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/><TextBlock Grid.Column="1" Text="Copy Image / Copy Path" Foreground="{DynamicResource ZeroUI.TextPrimary}"/></Grid>
+                            <Grid Margin="0,0,0,7"><Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="Ctrl+P / Delete" FontFamily="Consolas" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/><TextBlock Grid.Column="1" Text="Print / Move to Recycle Bin" Foreground="{DynamicResource ZeroUI.TextPrimary}"/></Grid>
+                            <Grid Margin="0,0,0,7"><Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="I / S / B / T" FontFamily="Consolas" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/><TextBlock Grid.Column="1" Text="Metadata / Settings / Filmstrip / Theme" Foreground="{DynamicResource ZeroUI.TextPrimary}"/></Grid>
+                            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="180"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock Text="F11 / Esc" FontFamily="Consolas" FontWeight="SemiBold" Foreground="{DynamicResource ZeroUI.PrimaryAccent}"/><TextBlock Grid.Column="1" Text="Fullscreen / Close active overlay" Foreground="{DynamicResource ZeroUI.TextPrimary}"/></Grid>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Border>
+            </DockPanel>
         </Border>
     </Grid>
 </Window>

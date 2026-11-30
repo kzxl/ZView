@@ -2,17 +2,14 @@ using System;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
-using System.Windows.Media.Imaging;
+using System.Windows.Media;
 using ZView.Core.Models;
 using ZView.ViewModels;
 
 namespace ZView.Views
 {
-    /// <summary>
-    /// Interaction logic for MainWindow.xaml
-    /// Pure Ultra-High Performance Image Viewer & Telemetry Inspector.
-    /// </summary>
     public partial class MainWindow : Window
     {
         private readonly MainViewModel _vm;
@@ -33,12 +30,19 @@ namespace ZView.Views
                 }
                 else if (e.PropertyName == nameof(MainViewModel.CurrentImageSource))
                 {
-                    // Center and fit new image on viewport
                     ImageViewer.FitToWindow();
                     if (_vm.CurrentItem != null)
                     {
                         FilmstripList.ScrollIntoView(_vm.CurrentItem);
                     }
+                }
+                else if (e.PropertyName == nameof(MainViewModel.IsFilterVisible) && _vm.IsFilterVisible)
+                {
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        FilterSearchBox.Focus();
+                        FilterSearchBox.SelectAll();
+                    }));
                 }
             };
         }
@@ -56,7 +60,7 @@ namespace ZView.Views
 
         #endregion
 
-        #region Fullscreen & Drag/Drop
+        #region Fullscreen, Drag/Drop & Live Pixel Probe
 
         private void ApplyFullScreenMode(bool isFullScreen)
         {
@@ -75,11 +79,20 @@ namespace ZView.Views
             }
         }
 
+        private void Window_DragEnter(object sender, DragEventArgs e)
+        {
+            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            {
+                _vm.IsDragOver = true;
+            }
+        }
+
         private void Window_DragOver(object sender, DragEventArgs e)
         {
             if (e.Data.GetDataPresent(DataFormats.FileDrop))
             {
                 e.Effects = DragDropEffects.Copy;
+                _vm.IsDragOver = true;
             }
             else
             {
@@ -88,8 +101,14 @@ namespace ZView.Views
             e.Handled = true;
         }
 
+        private void Window_DragLeave(object sender, DragEventArgs e)
+        {
+            _vm.IsDragOver = false;
+        }
+
         private void Window_Drop(object sender, DragEventArgs e)
         {
+            _vm.IsDragOver = false;
             if (e.Data.GetDataPresent(DataFormats.FileDrop))
             {
                 var files = (string[])e.Data.GetData(DataFormats.FileDrop);
@@ -100,45 +119,63 @@ namespace ZView.Views
             }
         }
 
+        private void ImageViewer_HoverPixelChanged(object? sender, (int X, int Y, Color Color) e)
+        {
+            _vm.UpdateHoverPixel(e.X, e.Y, e.Color);
+        }
+
+        private void ImageViewer_MouseLeave(object sender, MouseEventArgs e)
+        {
+            _vm.ClearHoverPixel();
+        }
+
         #endregion
 
         #region Keyboard Navigation & Shortcuts
 
         private void Window_KeyDown(object sender, KeyEventArgs e)
         {
-            // Escape closes fullscreen or open drawers
-            if (e.Key == Key.Escape)
+            // Protect text input focus (e.g. FilterSearchBox) from single-key shortcuts
+            if (Keyboard.FocusedElement is TextBoxBase)
             {
-                if (_vm.IsFullScreen)
+                if (e.Key == Key.Escape)
                 {
-                    _vm.IsFullScreen = false;
+                    if (!string.IsNullOrEmpty(_vm.SearchQuery))
+                    {
+                        _vm.SearchQuery = string.Empty;
+                    }
+                    else
+                    {
+                        _vm.IsFilterVisible = false;
+                        ImageViewer.Focus();
+                    }
                     e.Handled = true;
-                    return;
                 }
-                if (_vm.IsMetadataDrawerOpen)
-                {
-                    _vm.IsMetadataDrawerOpen = false;
-                    e.Handled = true;
-                    return;
-                }
-                if (_vm.IsSettingsDrawerOpen)
-                {
-                    _vm.IsSettingsDrawerOpen = false;
-                    e.Handled = true;
-                    return;
-                }
+                return;
             }
 
-            // Ctrl combinations
-            if (Keyboard.Modifiers == ModifierKeys.Control)
+            if (e.Key == Key.Escape)
+            {
+                if (_vm.IsUpdateDialogOpen) { _vm.IsUpdateDialogOpen = false; e.Handled = true; return; }
+                if (_vm.IsShortcutDialogOpen) { _vm.IsShortcutDialogOpen = false; e.Handled = true; return; }
+                if (_vm.IsFilterVisible) { _vm.IsFilterVisible = false; _vm.SearchQuery = string.Empty; e.Handled = true; return; }
+                if (_vm.IsMetadataDrawerOpen) { _vm.IsMetadataDrawerOpen = false; e.Handled = true; return; }
+                if (_vm.IsSettingsDrawerOpen) { _vm.IsSettingsDrawerOpen = false; e.Handled = true; return; }
+                if (_vm.IsFullScreen) { _vm.IsFullScreen = false; e.Handled = true; return; }
+                return;
+            }
+
+            bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+            bool shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+            bool alt = Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
+
+            if (ctrl && !alt)
             {
                 switch (e.Key)
                 {
                     case Key.O:
-                        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
-                            _vm.OpenFolderCommand.Execute(null);
-                        else
-                            _vm.OpenFileCommand.Execute(null);
+                        if (shift) _vm.OpenFolderCommand.Execute(null);
+                        else _vm.OpenFileCommand.Execute(null);
                         e.Handled = true;
                         return;
                     case Key.D0:
@@ -152,10 +189,8 @@ namespace ZView.Views
                         e.Handled = true;
                         return;
                     case Key.R:
-                        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
-                            ImageViewer.RotateCounterClockwise();
-                        else
-                            ImageViewer.RotateClockwise();
+                        if (shift) ImageViewer.RotateCounterClockwise();
+                        else ImageViewer.RotateClockwise();
                         e.Handled = true;
                         return;
                     case Key.H:
@@ -167,10 +202,8 @@ namespace ZView.Views
                         e.Handled = true;
                         return;
                     case Key.C:
-                        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
-                            _vm.CopyPathCommand.Execute(null);
-                        else
-                            _vm.CopyImageCommand.Execute(null);
+                        if (shift) _vm.CopyPathCommand.Execute(null);
+                        else _vm.CopyImageCommand.Execute(null);
                         e.Handled = true;
                         return;
                     case Key.P:
@@ -178,11 +211,16 @@ namespace ZView.Views
                             _vm.PrintImageCommand.Execute(null);
                         e.Handled = true;
                         return;
+                    case Key.F:
+                        _vm.IsFilterVisible = true;
+                        e.Handled = true;
+                        return;
                 }
+                return;
             }
 
+            if (ctrl || alt) return;
 
-            // Single key shortcuts for pure image navigation & view modes
             switch (e.Key)
             {
                 case Key.Right:
@@ -206,18 +244,11 @@ namespace ZView.Views
                     e.Handled = true;
                     break;
                 case Key.F:
-                    if ((Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
-                    {
-                        _vm.ToggleFilterCommand.Execute(null);
-                        e.Handled = true;
-                    }
-                    else
-                    {
-                        ImageViewer.FitToWindow();
-                        e.Handled = true;
-                    }
+                    ImageViewer.FitToWindow();
+                    e.Handled = true;
                     break;
                 case Key.D1:
+                case Key.NumPad1:
                     ImageViewer.ActualSize();
                     e.Handled = true;
                     break;
@@ -225,12 +256,31 @@ namespace ZView.Views
                     ImageViewer.RotateClockwise();
                     e.Handled = true;
                     break;
+                case Key.L:
+                    ImageViewer.RotateCounterClockwise();
+                    e.Handled = true;
+                    break;
                 case Key.H:
                     ImageViewer.ToggleFlipHorizontal();
                     e.Handled = true;
                     break;
+                case Key.V:
+                    ImageViewer.ToggleFlipVertical();
+                    e.Handled = true;
+                    break;
                 case Key.Z:
                     _vm.ToggleLoupeCommand.Execute(null);
+                    e.Handled = true;
+                    break;
+                case Key.Oem2:
+                    if (shift)
+                        _vm.ToggleShortcutDialogCommand.Execute(null);
+                    else
+                        _vm.IsFilterVisible = true;
+                    e.Handled = true;
+                    break;
+                case Key.F1:
+                    _vm.ToggleShortcutDialogCommand.Execute(null);
                     e.Handled = true;
                     break;
                 case Key.I:
@@ -248,18 +298,6 @@ namespace ZView.Views
                 case Key.T:
                     _vm.ToggleThemeCommand.Execute(null);
                     e.Handled = true;
-                    break;
-                case Key.OemQuestion:
-                case Key.F1:
-                    _vm.ToggleShortcutDialogCommand.Execute(null);
-                    e.Handled = true;
-                    break;
-                case Key.Escape:
-                    if (_vm.IsUpdateDialogOpen) { _vm.IsUpdateDialogOpen = false; e.Handled = true; }
-                    else if (_vm.IsShortcutDialogOpen) { _vm.IsShortcutDialogOpen = false; e.Handled = true; }
-                    else if (_vm.IsMetadataDrawerOpen) { _vm.IsMetadataDrawerOpen = false; e.Handled = true; }
-                    else if (_vm.IsSettingsDrawerOpen) { _vm.IsSettingsDrawerOpen = false; e.Handled = true; }
-                    else if (_vm.IsFullScreen) { _vm.IsFullScreen = false; e.Handled = true; }
                     break;
                 case Key.Delete:
                     if (_vm.DeleteFileCommand.CanExecute(null)) _vm.DeleteFileCommand.Execute(null);
@@ -295,7 +333,6 @@ namespace ZView.Views
 
                     string? zUpdateExe = FindZUpdateExecutable();
 
-                    // Nếu có ZUpdate.exe và download URL là file ZIP hợp lệ thì gọi auto-updater
                     if (!string.IsNullOrEmpty(zUpdateExe) && File.Exists(zUpdateExe) && !string.IsNullOrEmpty(downloadUrl) && downloadUrl.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
                     {
                         var currentPid = Environment.ProcessId;
@@ -315,20 +352,17 @@ namespace ZView.Views
 
                         System.Diagnostics.Process.Start(startInfo);
                         _vm.IsUpdateDialogOpen = false;
-
-                        // Tắt ZView ngay lập tức để giải phóng file locks cho ZUpdate thao tác ghi đè
                         Application.Current.Shutdown(0);
                         return;
                     }
                     else if (!string.IsNullOrEmpty(downloadUrl))
                     {
-                        // Fallback nếu không có ZUpdate.exe: Mở trình duyệt tải thủ công
                         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(downloadUrl) { UseShellExecute = true });
                     }
                 }
                 catch (Exception ex)
                 {
-                    System.Windows.MessageBox.Show($"Không thể kích hoạt cập nhật tự động: {ex.Message}", "Cập nhật", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    MessageBox.Show($"Unable to start auto-update: {ex.Message}", "Update", MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
             }
             _vm.IsUpdateDialogOpen = false;
@@ -337,12 +371,9 @@ namespace ZView.Views
         private static string? FindZUpdateExecutable()
         {
             var baseDir = AppDomain.CurrentDomain.BaseDirectory;
-
-            // 1. Cùng thư mục cài đặt với ZView
             var localPath = Path.Combine(baseDir, "ZUpdate.exe");
             if (File.Exists(localPath)) return localPath;
 
-            // 2. Thư mục publish/zupdate-lite của ecosystem (dành cho môi trường dev/staging)
             var devPaths = new[]
             {
                 Path.Combine(baseDir, "..", "..", "..", "..", "ZUpdate", "publish", "zupdate-lite", "ZUpdate.exe"),
@@ -373,7 +404,9 @@ namespace ZView.Views
         private void BtnZoomIn_Click(object sender, RoutedEventArgs e) => ImageViewer.ZoomIn();
         private void BtnZoomOut_Click(object sender, RoutedEventArgs e) => ImageViewer.ZoomOut();
         private void BtnRotateCW_Click(object sender, RoutedEventArgs e) => ImageViewer.RotateClockwise();
+        private void BtnRotateCCW_Click(object sender, RoutedEventArgs e) => ImageViewer.RotateCounterClockwise();
         private void BtnFlipH_Click(object sender, RoutedEventArgs e) => ImageViewer.ToggleFlipHorizontal();
+        private void BtnFlipV_Click(object sender, RoutedEventArgs e) => ImageViewer.ToggleFlipVertical();
 
         private void FilmstripList_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {

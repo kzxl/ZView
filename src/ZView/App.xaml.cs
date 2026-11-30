@@ -15,16 +15,20 @@ namespace ZView
         {
             base.OnStartup(e);
 
-            // Initialize Localization and Theme
-            ZView.Services.ZViewLocalization.Initialize();
-            ZeroUI.Core.Localization.LocalizationManager.SetLanguage("vi-VN");
-            ZeroUI.Wpf.Theme.ZeroWpfTheme.SetTheme(false); // Default to Clean Light Theme
-
             // Composition Root
+            var configService = new ConfigurationService();
+            var initialConfig = configService.Load();
+
+            // Initialize Localization and Theme from persisted configuration
+            ZView.Services.ZViewLocalization.Initialize();
+            ZeroUI.Core.Localization.LocalizationManager.SetLanguage(
+                string.IsNullOrWhiteSpace(initialConfig.LanguageCode) ? "vi-VN" : initialConfig.LanguageCode);
+            ZeroUI.Wpf.Theme.ZeroWpfTheme.SetTheme(initialConfig.DarkTheme);
+
             var imageLoader = new ImageLoaderService();
             var navigation = new FolderNavigationService(imageLoader);
             var cache = ImageCacheService.CreateAdaptive(capacity: 24);
-            var vm = new MainViewModel(imageLoader, navigation, cache);
+            var vm = new MainViewModel(imageLoader, navigation, cache, configService: configService);
 
             // Handle CLI flags for automation & context menu setup
             for (int i = 0; i < e.Args.Length; i++)
@@ -63,19 +67,18 @@ namespace ZView
             }
         }
 
-        private void RunUiCapture(MainViewModel vm, string outputDir)
+        private async void RunUiCapture(MainViewModel vm, string outputDir)
         {
             Directory.CreateDirectory(outputDir);
 
-            // 1. Add sample recent items and capture Empty State (Light Theme)
             string sampleImg = @"E:\15. Other\ZeroUniverse\ZeroApps\ZStack\data\macro_flower_result.png";
             string sampleFolder = @"E:\15. Other\ZeroUniverse\ZeroApps\ZStack\data";
             if (File.Exists(sampleImg))
             {
-                vm.OpenFileOrDirectoryAsync(sampleImg).GetAwaiter().GetResult();
+                await vm.OpenFileOrDirectoryAsync(sampleImg);
                 if (Directory.Exists(sampleFolder))
                 {
-                    vm.OpenFileOrDirectoryAsync(sampleFolder).GetAwaiter().GetResult();
+                    await vm.OpenFileOrDirectoryAsync(sampleFolder);
                 }
             }
 
@@ -89,41 +92,31 @@ namespace ZView
                 WindowStartupLocation = WindowStartupLocation.CenterScreen
             };
             win.Show();
-            DoEvents();
+            await System.Threading.Tasks.Task.Delay(250);
 
             CaptureWindow(win, Path.Combine(outputDir, "zview_empty_light.png"));
 
             // 2. Load Sample Image and Capture Light Theme
             if (File.Exists(sampleImg))
             {
-                vm.OpenFileOrDirectoryAsync(sampleImg).GetAwaiter().GetResult();
-                DoEvents();
+                await vm.OpenFileOrDirectoryAsync(sampleImg);
+                await System.Threading.Tasks.Task.Delay(250);
                 CaptureWindow(win, Path.Combine(outputDir, "zview_image_light.png"));
 
                 // Open Telemetry / EXIF drawer for inspection capture
                 vm.IsMetadataDrawerOpen = true;
-                DoEvents();
+                await System.Threading.Tasks.Task.Delay(250);
                 CaptureWindow(win, Path.Combine(outputDir, "zview_telemetry_light.png"));
                 vm.IsMetadataDrawerOpen = false;
             }
 
             // 3. Dark Theme Capture
             ZeroUI.Wpf.Theme.ZeroWpfTheme.SetTheme(true);
-            DoEvents();
+            await System.Threading.Tasks.Task.Delay(250);
             CaptureWindow(win, Path.Combine(outputDir, "zview_image_dark.png"));
 
             win.Close();
             Shutdown(0);
-        }
-
-        private static void DoEvents()
-        {
-            var frame = new System.Windows.Threading.DispatcherFrame();
-            System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(
-                System.Windows.Threading.DispatcherPriority.Background,
-                new System.Action(() => frame.Continue = false));
-            System.Windows.Threading.Dispatcher.PushFrame(frame);
-            System.Threading.Thread.Sleep(150);
         }
 
         private static void CaptureWindow(FrameworkElement element, string filePath)
