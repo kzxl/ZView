@@ -235,6 +235,7 @@ impl ZViewApp {
             self.viewport.image_handle = Some(handle);
             self.viewport.image_size = size;
         }
+        self.poll_slideshow_tick(ctx);
     }
 
     pub(crate) fn reload_current_preserving_view(&mut self, ctx: &mut UiContext) {

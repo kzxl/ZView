@@ -18,6 +18,7 @@
 - **Dual Context Menus, Fullscreen & Persistent Config**: In-app right-click context menu (`Reveal in Explorer`, `Copy Path`, transforms, display toggles, Windows shell registration), HKCU Windows Explorer integration (`--register-context` / `--unregister-context`), borderless fullscreen (`F11`), and automatic preference persistence (`config.cfg`).
 - **Settings Drawer & Multi-Language UI (`S`)**: Slide-in right-hand Settings drawer (`S`) with live language switching (**English / Tiếng Việt / 日本語**), theme selector, filmstrip thumbnail fit controls, display overlay switches, and Windows Explorer menu registration status.
 - **Clipboard, Recycle Bin, Live Auto-Reload & Animation**: Copy/paste decoded DIB images (`Ctrl+C` / `Ctrl+V`), safe Recycle Bin deletion (`Del` via `SHFileOperationW`), zero-CPU idle live file auto-reload preserving zoom/pan/rotation, and async frame-accurate playback for animated **GIF & WebP** (`P`, `.`, `,`).
+- **Pro GPU Workstation Suite**: Single-pass WGSL channel isolation (`RGBA` / `R` / `G` / `B` / `Alpha` / `Luma` via `C`), real-time 8x cursor Loupe (`Z`), interactive Split-Screen Compare A/B (`X` + draggable divider / `[` `]`), automatic Slideshow (`F5`), and Single/Batch File Rename (`F2`).
 
 ---
 
@@ -44,6 +45,11 @@
 | **`Ctrl+C` / `Ctrl+V`** | Copy current image / Paste image from clipboard |
 | **`Del`** | Move current image file to Windows Recycle Bin |
 | **`P` / `.` / `,`** | Play/pause animation, next frame, previous frame (GIF/WebP) |
+| **`C`** | Cycle GPU shader channel (`RGBA` / `Red` / `Green` / `Blue` / `Alpha` / `Luma`) |
+| **`Z`** | Toggle 8x pixel-snapped cursor Loupe |
+| **`X` / `[` `]`** | Toggle Split-Screen Compare A/B and adjust divider |
+| **`F5`** | Start / stop Slideshow |
+| **`F2`** | Open Single / Batch Rename modal |
 | **`Ctrl+F` / `/`** | Open filmstrip and focus filename filter |
 | **`I`** | Toggle EXIF & Histogram drawer |
 | **`S`** | Toggle Settings drawer (language, theme, filmstrip, display, Explorer menu) |
@@ -71,6 +77,9 @@ ZView/
     ├── media_ops.rs        # Clipboard image, Recycle Bin delete, folder navigation & reload
     ├── file_watcher.rs     # Background file-change watcher for live auto-reload
     ├── animation_player.rs # Multi-frame GIF/WebP decoder & timer playback engine
+    ├── pro_suite.rs        # GPU channel isolation, 8x Loupe, Compare A/B & Slideshow
+    ├── rename_modal.rs     # Single file & collision-safe batch rename modal
+    ├── keybindings.rs      # Global keyboard shortcut dispatcher
     ├── context_menu.rs     # In-app right-click floating context menu
     ├── shell_menu.rs       # Windows HKCU Explorer context menu & file reveal
     ├── image_pipeline.rs   # Async decode, neighbor prefetch, and dir scan workers

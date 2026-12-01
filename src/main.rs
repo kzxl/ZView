@@ -9,7 +9,10 @@ mod gpu_cache;
 mod i18n;
 mod i18n_locales;
 mod image_pipeline;
+mod keybindings;
 mod media_ops;
+mod pro_suite;
+mod rename_modal;
 mod settings_drawer;
 mod shell_menu;
 mod statusbar;
@@ -24,6 +27,8 @@ mod tests;
 mod tests_i18n;
 #[cfg(test)]
 mod tests_media;
+#[cfg(test)]
+mod tests_pro;
 
 use config::AppConfig;
 use context_menu::{
@@ -68,6 +73,8 @@ pub struct ZViewApp {
     pub settings: settings_drawer::SettingsDrawerState,
     pub filmstrip: filmstrip::FilmstripState,
     pub context_menu: context_menu::ContextMenuState,
+    pub pro: pro_suite::ProSuiteState,
+    pub rename: rename_modal::RenameModalState,
 }
 
 impl ZViewApp {
@@ -82,6 +89,8 @@ impl ZViewApp {
             settings: settings_drawer::SettingsDrawerState::default(),
             filmstrip: filmstrip::FilmstripState::default(),
             context_menu: context_menu::ContextMenuState::default(),
+            pro: pro_suite::ProSuiteState::default(),
+            rename: rename_modal::RenameModalState::default(),
         }
     }
 
@@ -107,7 +116,11 @@ impl ZViewApp {
             self.open_filtered_slot((action - ACT_FILMSTRIP_BASE) as usize, ctx);
             return;
         }
-        if self.handle_settings_action(action, ctx) || self.handle_media_action(action, ctx) {
+        if self.handle_settings_action(action, ctx)
+            || self.handle_media_action(action, ctx)
+            || self.handle_pro_action(action, ctx)
+            || self.handle_rename_action(action, ctx)
+        {
             return;
         }
         match action {
@@ -256,6 +269,7 @@ impl ZApplication for ZViewApp {
             .watcher
             .set_enabled(self.viewport.auto_reload);
         self.viewport.animation.attach_waker(waker.clone());
+        self.pro.slideshow.attach_waker(waker.clone());
         self.filmstrip.thumbs.attach_waker(waker);
         if let Some(path) = self.initial_path.clone() {
             self.open_path(&path, ctx);
@@ -263,6 +277,9 @@ impl ZApplication for ZViewApp {
     }
 
     fn update(&mut self, event: AppEvent, ctx: &mut UiContext) {
+        if self.rename.open && self.handle_rename_event(&event, ctx) {
+            return;
+        }
         if self.filmstrip.filter_input.focused {
             match &event {
                 AppEvent::KeyPress(KeyCode::Escape) => {
@@ -311,63 +328,10 @@ impl ZApplication for ZViewApp {
                 self.viewport.pan.1 += dy;
             }
             AppEvent::MouseMove { x, y } => self.update_pixel_probe(x, y, ctx),
-            AppEvent::KeyPress(key) => match key {
-                KeyCode::ArrowRight | KeyCode::Space => self.step_folder(1, ctx),
-                KeyCode::ArrowLeft | KeyCode::Backspace => self.step_folder(-1, ctx),
-                KeyCode::KeyC if ctx.modifiers.ctrl && ctx.modifiers.shift => {
-                    self.handle_action(ACT_COPY_PATH, ctx);
-                }
-                KeyCode::KeyC if ctx.modifiers.ctrl => {
-                    self.handle_action(media_ops::ACT_COPY_IMAGE, ctx);
-                }
-                KeyCode::KeyV if ctx.modifiers.ctrl => {
-                    self.handle_action(media_ops::ACT_PASTE_IMAGE, ctx);
-                }
-                KeyCode::Delete => self.handle_action(media_ops::ACT_DELETE_FILE, ctx),
-                KeyCode::KeyP => self.handle_action(media_ops::ACT_ANIM_PLAY_PAUSE, ctx),
-                KeyCode::Period => self.handle_action(media_ops::ACT_ANIM_NEXT_FRAME, ctx),
-                KeyCode::Comma => self.handle_action(media_ops::ACT_ANIM_PREV_FRAME, ctx),
-                KeyCode::KeyF if ctx.modifiers.ctrl => {
-                    self.filmstrip.open = true;
-                    self.sync_filmstrip_to_active(ctx);
-                    self.filmstrip.filter_input.set_focused(true);
-                    ctx.set_focus(Some(ACT_FILTER_INPUT));
-                }
-                KeyCode::Slash => {
-                    self.filmstrip.open = true;
-                    self.sync_filmstrip_to_active(ctx);
-                    self.filmstrip.filter_input.set_focused(true);
-                    ctx.set_focus(Some(ACT_FILTER_INPUT));
-                }
-                KeyCode::KeyF | KeyCode::Digit0 => self.handle_action(ACT_ZOOM_FIT, ctx),
-                KeyCode::Digit1 => self.handle_action(ACT_ZOOM_100, ctx),
-                KeyCode::KeyA => self.handle_action(ACT_TOGGLE_CHECKERBOARD, ctx),
-                KeyCode::KeyB => self.handle_action(ACT_TOGGLE_FILMSTRIP, ctx),
-                KeyCode::KeyI => self.handle_action(ACT_TOGGLE_EXIF, ctx),
-                KeyCode::KeyS => self.handle_action(settings_drawer::ACT_TOGGLE_SETTINGS, ctx),
-                KeyCode::KeyT => self.handle_action(ACT_TOGGLE_THEME, ctx),
-                KeyCode::KeyR => self.handle_action(ACT_ROTATE_CW, ctx),
-                KeyCode::KeyL => self.handle_action(ACT_ROTATE_CCW, ctx),
-                KeyCode::KeyH => self.handle_action(ACT_FLIP_H, ctx),
-                KeyCode::KeyV => self.handle_action(ACT_FLIP_V, ctx),
-                KeyCode::KeyG => self.handle_action(ACT_TOGGLE_GRID, ctx),
-                KeyCode::F11 => self.handle_action(ACT_TOGGLE_FULLSCREEN, ctx),
-                KeyCode::Equal => self.handle_action(ACT_ZOOM_IN, ctx),
-                KeyCode::Minus => self.handle_action(ACT_ZOOM_OUT, ctx),
-                KeyCode::Escape => {
-                    if self.context_menu.open {
-                        self.context_menu.open = false;
-                    } else if self.settings.open {
-                        self.settings.open = false;
-                        self.settings.lang_dropdown_open = false;
-                    } else if ctx.fullscreen {
-                        ctx.set_fullscreen(false);
-                    } else if self.filmstrip.open {
-                        self.filmstrip.open = false;
-                    }
-                }
-                _ => {}
-            },
+            AppEvent::PointerDrag { action, x, .. } if action == pro_suite::ACT_COMPARE_DRAG => {
+                self.handle_compare_drag(x, ctx);
+            }
+            AppEvent::KeyPress(key) => self.handle_key_press(key, ctx),
             AppEvent::Wake | AppEvent::FrameRendered { .. } => self.poll_async_results(ctx),
             AppEvent::DoubleClick { .. }
             | AppEvent::PointerDown { .. }
@@ -401,6 +365,7 @@ impl ZApplication for ZViewApp {
             .when(self.context_menu.open, |c| {
                 c.child(self.view_context_menu(ctx))
             })
+            .when(self.rename.open, |c| c.child(self.view_rename_modal(ctx)))
     }
 }
 

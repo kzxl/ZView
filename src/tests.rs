@@ -422,6 +422,7 @@ fn config_roundtrip_preserves_all_preferences() {
         sort_dir: SortDirection::Descending,
         language: i18n::Language::Vi,
         auto_reload: false,
+        slideshow_secs: 5,
     };
     assert_eq!(AppConfig::from_text(&cfg.to_text()), cfg);
 }

@@ -1,6 +1,8 @@
 use crate::filmstrip::ACT_TOGGLE_FILMSTRIP;
 use crate::media_ops::ACT_ANIM_PLAY_PAUSE;
+use crate::pro_suite::{ACT_CYCLE_CHANNEL, ACT_TOGGLE_COMPARE, ACT_TOGGLE_LOUPE, ACT_TOGGLE_SLIDESHOW};
 use crate::settings_drawer::ACT_TOGGLE_SETTINGS;
+use zero_ui::ChannelMode;
 use crate::{
     ZViewApp, ACT_FLIP_H, ACT_FLIP_V, ACT_NEXT_IMG, ACT_OPEN_FILE, ACT_PREV_IMG, ACT_ROTATE_CW,
     ACT_TOGGLE_EXIF, ACT_TOGGLE_GRID, ACT_ZOOM_100, ACT_ZOOM_FIT, ACT_ZOOM_IN, ACT_ZOOM_OUT,
@@ -39,7 +41,30 @@ impl ZViewApp {
             .child(z_button_ghost(s.flip_h, ACT_FLIP_H, t))
             .child(z_button_ghost(s.flip_v, ACT_FLIP_V, t))
             .child(z_toggle_button(s.grid_btn, grid_active, ACT_TOGGLE_GRID, t))
+            .child(z_toggle_button(
+                self.channel_label(),
+                self.pro.channel != ChannelMode::Rgba,
+                ACT_CYCLE_CHANNEL,
+                t,
+            ))
+            .child(z_toggle_button(
+                s.loupe_btn,
+                self.pro.loupe_open,
+                ACT_TOGGLE_LOUPE,
+                t,
+            ))
+            .child(z_toggle_button(
+                s.compare_btn,
+                self.pro.compare.active,
+                ACT_TOGGLE_COMPARE,
+                t,
+            ))
             .child(spacer());
+
+        if self.pro.slideshow.is_active() {
+            let slide_label = format!("{} {}s", s.slide_active, self.pro.slideshow_secs);
+            bar = bar.child(z_toggle_button(&slide_label, true, ACT_TOGGLE_SLIDESHOW, t));
+        }
 
         if let Some((cur, total, playing)) = self.viewport.animation.frame_info() {
             let anim_label = if playing {

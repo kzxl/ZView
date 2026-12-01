@@ -336,6 +336,10 @@ impl ZViewApp {
         let t = &ctx.theme;
         let s = self.tr();
         if let Some(handle) = self.viewport.image_handle {
+            if self.pro.compare.active && self.pro.compare.slot_a.is_some() {
+                return self.view_compare_overlay(handle, ctx);
+            }
+            let show_loupe = self.pro.loupe_open && self.viewport.pixel_probe.is_some();
             return box_el()
                 .flex_1()
                 .h_full()
@@ -350,7 +354,8 @@ impl ZViewApp {
                             self.viewport.pan.1,
                         )
                         .image_transform(self.effective_transform()),
-                );
+                )
+                .when(show_loupe, |b| b.child(self.view_loupe_overlay(handle, ctx)));
         }
 
         if let Some(ref loading) = self.viewport.loading_path {

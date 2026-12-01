@@ -4,6 +4,7 @@ use crate::context_menu::{
 use crate::filmstrip::{ThumbFitMode, ACT_TOGGLE_FILMSTRIP};
 use crate::i18n::Language;
 use crate::media_ops::ACT_TOGGLE_AUTO_RELOAD;
+use crate::pro_suite::{ACT_SET_SLIDE_10S, ACT_SET_SLIDE_2S, ACT_SET_SLIDE_3S, ACT_SET_SLIDE_5S};
 use crate::{shell_menu, ZViewApp, ACT_TOGGLE_EXIF, ACT_TOGGLE_GRID};
 use zero_ui::{
     col, row, spacer, text, z_button_ghost, z_button_secondary, z_divider_h,
@@ -86,6 +87,12 @@ impl ZViewApp {
             s.shell_btn_unregister
         } else {
             s.shell_btn_register
+        };
+        let slide_idx = match self.pro.slideshow_secs {
+            2 => 0,
+            5 => 2,
+            10 => 3,
+            _ => 1,
         };
 
         col()
@@ -172,6 +179,18 @@ impl ZViewApp {
                 s.opt_auto_reload,
                 self.viewport.auto_reload,
                 ACT_TOGGLE_AUTO_RELOAD,
+                t,
+            ))
+            .child(z_divider_h(t))
+            .child(section_label(s.sec_slideshow, t))
+            .child(z_segmented_control(
+                &[
+                    ("2s", ACT_SET_SLIDE_2S),
+                    ("3s", ACT_SET_SLIDE_3S),
+                    ("5s", ACT_SET_SLIDE_5S),
+                    ("10s", ACT_SET_SLIDE_10S),
+                ],
+                slide_idx,
                 t,
             ))
             .child(z_divider_h(t))

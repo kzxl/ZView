@@ -1,11 +1,13 @@
 use crate::filmstrip::ACT_TOGGLE_FILMSTRIP;
 use crate::media_ops::{ACT_ANIM_PLAY_PAUSE, ACT_COPY_IMAGE, ACT_DELETE_FILE, ACT_PASTE_IMAGE};
+use crate::pro_suite::{ACT_CYCLE_CHANNEL, ACT_TOGGLE_COMPARE, ACT_TOGGLE_LOUPE, ACT_TOGGLE_SLIDESHOW};
+use crate::rename_modal::ACT_OPEN_RENAME;
 use crate::settings_drawer::ACT_TOGGLE_SETTINGS;
 use crate::{
     shell_menu, ZViewApp, ACT_FLIP_H, ACT_FLIP_V, ACT_OPEN_FILE, ACT_ROTATE_CCW, ACT_ROTATE_CW,
     ACT_TOGGLE_EXIF, ACT_TOGGLE_GRID, ACT_ZOOM_100, ACT_ZOOM_FIT,
 };
-use zero_ui::{box_el, col, row, spacer, text, z_divider_h, Element, UiContext, ZTheme};
+use zero_ui::{box_el, col, row, spacer, text, z_divider_h, ChannelMode, Element, UiContext, ZTheme};
 
 pub const ACT_CLOSE_CONTEXT_MENU: u64 = 21;
 pub const ACT_CYCLE_THUMB_FIT: u64 = 22;
@@ -17,8 +19,8 @@ pub const ACT_COPY_PATH: u64 = 27;
 pub const ACT_REVEAL_EXPLORER: u64 = 28;
 pub const ACT_TOGGLE_SHELL_MENU: u64 = 29;
 
-const MENU_WIDTH: f32 = 240.0;
-const MENU_EST_HEIGHT: f32 = 490.0;
+const MENU_WIDTH: f32 = 248.0;
+const MENU_EST_HEIGHT: f32 = 560.0;
 
 #[derive(Default)]
 pub struct ContextMenuState {
@@ -64,6 +66,7 @@ impl ZViewApp {
         }
         if has_image {
             menu = menu
+                .child(menu_row(s.ctx_rename, "F2", false, ACT_OPEN_RENAME, t))
                 .child(menu_row(s.ctx_reveal, "", false, ACT_REVEAL_EXPLORER, t))
                 .child(menu_row(
                     s.ctx_copy_path,
@@ -99,6 +102,28 @@ impl ZViewApp {
             .child(menu_row(s.ctx_flip_h, "H", false, ACT_FLIP_H, t))
             .child(menu_row(s.ctx_flip_v, "V", false, ACT_FLIP_V, t))
             .child(z_divider_h(t))
+            .child(menu_row(
+                s.ctx_channel,
+                "C",
+                self.pro.channel != ChannelMode::Rgba,
+                ACT_CYCLE_CHANNEL,
+                t,
+            ))
+            .child(menu_row(s.ctx_loupe, "Z", self.pro.loupe_open, ACT_TOGGLE_LOUPE, t))
+            .child(menu_row(
+                s.ctx_compare,
+                "X",
+                self.pro.compare.active,
+                ACT_TOGGLE_COMPARE,
+                t,
+            ))
+            .child(menu_row(
+                s.ctx_slideshow,
+                "F5",
+                self.pro.slideshow.is_active(),
+                ACT_TOGGLE_SLIDESHOW,
+                t,
+            ))
             .child(menu_row(s.ctx_grid, "G", grid_on, ACT_TOGGLE_GRID, t))
             .child(menu_row(
                 s.ctx_checkerboard,
