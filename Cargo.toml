@@ -24,10 +24,10 @@ format-exr = ["zero-image/format-exr"]
 format-psd = ["zero-image/format-psd"]
 
 [dependencies]
-zero-ui = { git = "https://github.com/kzxl/ZeroRust.git", rev = "9ce0f9233fd5a32a776587eaf39b547645ed517e" }
-zero-image = { git = "https://github.com/kzxl/ZeroRust.git", rev = "9ce0f9233fd5a32a776587eaf39b547645ed517e", default-features = false, features = ["formats-core"] }
-zero-concurrency = { git = "https://github.com/kzxl/ZeroRust.git", rev = "9ce0f9233fd5a32a776587eaf39b547645ed517e" }
-zero-ext-abi = { git = "https://github.com/kzxl/ZeroRust.git", rev = "9ce0f9233fd5a32a776587eaf39b547645ed517e", default-features = false, features = ["loader"] }
+zero-ui = { git = "https://github.com/kzxl/ZeroRust.git", rev = "c4b359ef018ce3eee064d1133c43a012139d2808" }
+zero-image = { git = "https://github.com/kzxl/ZeroRust.git", rev = "c4b359ef018ce3eee064d1133c43a012139d2808", default-features = false, features = ["formats-core"] }
+zero-concurrency = { git = "https://github.com/kzxl/ZeroRust.git", rev = "c4b359ef018ce3eee064d1133c43a012139d2808" }
+zero-ext-abi = { git = "https://github.com/kzxl/ZeroRust.git", rev = "c4b359ef018ce3eee064d1133c43a012139d2808", default-features = false, features = ["loader"] }
 serde_json = "1"
 
 [profile.dev]
