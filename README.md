@@ -8,6 +8,16 @@
 
 ---
 
+## Demo Screenshots
+
+| Obsidian Dark Workstation & RGB Histogram | Forensic 8x Pixel Loupe |
+| :---: | :---: |
+| ![Obsidian Dark Workstation](docs/screenshots/01-workstation-dark.png) | ![Forensic 8x Loupe](docs/screenshots/02-forensic-loupe.png) |
+| **Split-Screen Compare A/B** | **Clean Light & Lazy `ZEXT v1` Settings** |
+| ![Split-Screen Compare](docs/screenshots/03-compare-ab.png) | ![Clean Light Settings ZEXT](docs/screenshots/04-settings-zext-light.png) |
+
+---
+
 ## Architecture & Capabilities
 
 - **GPU Rendering (`zero-ui`)**: `winit` + `wgpu` SDF renderer + `taffy` layout + `cosmic-text` typography with Obsidian Dark and Clean Light themes, event-driven `UiWaker` wakeups, zero-copy `Arc` GPU uploads, live UI inspector toggle (`F12`), and frame telemetry status bar.
