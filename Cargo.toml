@@ -16,6 +16,7 @@ path = "src/main.rs"
 [dependencies]
 zero-ui = { path = "../../ZeroRust/crates/ui/zero-ui" }
 zero-image = { path = "../../ZeroRust/crates/media/zero-image" }
+zero-concurrency = { path = "../../ZeroRust/crates/industrial/zero-concurrency" }
 
 [profile.release]
 opt-level = 3
