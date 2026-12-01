@@ -35,6 +35,7 @@ pub struct DirScanResponse {
 struct DecodeRequest {
     generation: u64,
     path: PathBuf,
+    include_histogram: bool,
 }
 
 struct PrefetchRequest {
@@ -99,7 +100,7 @@ impl ImagePipeline {
                 let (result, from_cache) = if let Some(cached) = decode_cache.get(&req.path) {
                     (Ok(cached), true)
                 } else {
-                    match decode_file(&req.path, true, true) {
+                    match decode_file(&req.path, true, req.include_histogram) {
                         Ok(decoded) => {
                             let arc = Arc::new(decoded);
                             decode_cache.put(req.path.clone(), Arc::clone(&arc));
@@ -190,10 +191,14 @@ impl ImagePipeline {
         Some(hit)
     }
 
-    pub fn request_decode(&mut self, path: PathBuf) -> u64 {
+    pub fn request_decode(&mut self, path: PathBuf, include_histogram: bool) -> u64 {
         self.misses += 1;
         let generation = self.gate.advance();
-        let _ = self.decode_worker.send(DecodeRequest { generation, path });
+        let _ = self.decode_worker.send(DecodeRequest {
+            generation,
+            path,
+            include_histogram,
+        });
         generation
     }
 

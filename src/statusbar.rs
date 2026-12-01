@@ -1,6 +1,6 @@
-use crate::viewport::LoadSource;
+use crate::gpu_cache::LoadSource;
 use crate::ZViewApp;
-use zero_ui::{row, spacer, text, z_badge, Element, UiContext};
+use zero_ui::{box_el, row, spacer, text, z_badge, Color, Element, UiContext};
 
 impl ZViewApp {
     pub(super) fn view_statusbar(&self, ctx: &UiContext) -> Element {
@@ -58,7 +58,7 @@ impl ZViewApp {
             cache_info, ctx.node_count, ctx.culled_count, ctx.fps
         );
 
-        row()
+        let mut bar = row()
             .w_full()
             .h(26.0)
             .px(12.0)
@@ -66,8 +66,33 @@ impl ZViewApp {
             .items_center()
             .bg(t.bg_card)
             .border(1.0, t.border_subtle)
-            .child(text(left).font_size(11.0).mono().color(t.text_secondary))
-            .child(spacer())
+            .child(text(left).font_size(11.0).mono().color(t.text_secondary));
+
+        if let Some(p) = self.viewport.pixel_probe {
+            let probe_text = if p.a == 255 {
+                format!(
+                    "({},{})  #{:02X}{:02X}{:02X}  RGB({},{},{})",
+                    p.x, p.y, p.r, p.g, p.b, p.r, p.g, p.b
+                )
+            } else {
+                format!(
+                    "({},{})  #{:02X}{:02X}{:02X}  RGBA({},{},{},{})",
+                    p.x, p.y, p.r, p.g, p.b, p.r, p.g, p.b, p.a
+                )
+            };
+            bar = bar
+                .child(
+                    box_el()
+                        .w(12.0)
+                        .h(12.0)
+                        .rounded(3.0)
+                        .bg(Color::rgb_u8(p.r, p.g, p.b))
+                        .border(1.0, t.border_default),
+                )
+                .child(text(probe_text).font_size(11.0).mono().color(t.text_primary));
+        }
+
+        bar.child(spacer())
             .child(text(telemetry).font_size(11.0).mono().color(t.text_muted))
             .child(z_badge("wgpu SDF", t.bg_input, t.primary_accent))
     }
