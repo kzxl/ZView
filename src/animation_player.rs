@@ -53,7 +53,7 @@ impl AnimationPlayer {
                 }
                 if let Ok(Some(anim)) = decode_animation(&req.path) {
                     if bg_gate.is_current(req.generation) {
-                        let _ = tx.send(AnimLoadResponse {
+                        let _ = tx.send_drop_oldest(AnimLoadResponse {
                             generation: req.generation,
                             path: req.path,
                             frames: anim.frames,
@@ -96,7 +96,7 @@ impl AnimationPlayer {
         }
         let gen = self.gate.advance();
         self.path = Some(path.to_path_buf());
-        let _ = self.worker.send(AnimLoadRequest {
+        let _ = self.worker.send_latest(AnimLoadRequest {
             generation: gen,
             path: path.to_path_buf(),
         });

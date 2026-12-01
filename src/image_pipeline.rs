@@ -112,7 +112,7 @@ impl ImagePipeline {
                     }
                 };
                 if decode_gate.is_current(req.generation) {
-                    let _ = resp_tx.send(DecodeResponse {
+                    let _ = resp_tx.send_drop_oldest(DecodeResponse {
                         generation: req.generation,
                         path: req.path,
                         result,
@@ -132,11 +132,18 @@ impl ImagePipeline {
             32,
             WorkerMode::LatestWins,
             move |req: PrefetchRequest| {
-                for batch in req.paths.chunks(2) {
+                for path in &req.paths {
                     if !prefetch_gate.is_current(req.generation) {
                         break;
                     }
-                    prefetch_cache.prefetch_parallel(batch);
+                    if prefetch_cache.get(path).is_some() {
+                        continue;
+                    }
+                    if let Ok(decoded) = decode_file(path, true, false) {
+                        if prefetch_gate.is_current(req.generation) {
+                            prefetch_cache.put(path.clone(), Arc::new(decoded));
+                        }
+                    }
                 }
             },
         );
@@ -154,7 +161,7 @@ impl ImagePipeline {
                 let raw = scan_directory_fast(&req.dir, req.sort_by, req.sort_dir);
                 let files: Vec<PathBuf> = raw.into_iter().map(|p| normalize_path_key(&p)).collect();
                 if scan_gate.is_current(req.generation) {
-                    let _ = dir_tx.send(DirScanResponse {
+                    let _ = dir_tx.send_drop_oldest(DirScanResponse {
                         generation: req.generation,
                         target_file: req.target_file,
                         files,
@@ -186,6 +193,10 @@ impl ImagePipeline {
         let _ = self.waker.set(waker);
     }
 
+    pub fn cache_arc(&self) -> Arc<ImageLruCache> {
+        Arc::clone(&self.cache)
+    }
+
     pub fn try_get_cached(&mut self, path: &Path) -> Option<Arc<DecodedImage>> {
         let hit = self.cache.get(path)?;
         self.hits += 1;
@@ -200,7 +211,7 @@ impl ImagePipeline {
     pub fn request_decode(&mut self, path: PathBuf, include_histogram: bool) -> u64 {
         self.misses += 1;
         let generation = self.gate.advance();
-        let _ = self.decode_worker.send(DecodeRequest {
+        let _ = self.decode_worker.send_latest(DecodeRequest {
             generation,
             path,
             include_histogram,
@@ -212,7 +223,7 @@ impl ImagePipeline {
         if !paths.is_empty() {
             let _ = self
                 .prefetch_worker
-                .send(PrefetchRequest { generation, paths });
+                .send_latest(PrefetchRequest { generation, paths });
         }
     }
 
@@ -224,7 +235,7 @@ impl ImagePipeline {
         sort_dir: SortDirection,
     ) -> u64 {
         let generation = self.dir_gate.advance();
-        let _ = self.dir_worker.send(DirScanRequest {
+        let _ = self.dir_worker.send_latest(DirScanRequest {
             generation,
             dir,
             target_file,

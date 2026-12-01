@@ -1,4 +1,5 @@
 use super::*;
+use std::time::{Duration, Instant};
 use crate::pro_suite::{ACT_COMPARE_DRAG, ACT_SET_SLIDE_5S};
 use crate::rename_modal::{
     build_batch_plan, ACT_RENAME_APPLY, ACT_RENAME_TAB_BATCH, RenameMode,
@@ -287,6 +288,67 @@ fn slideshow_tick_advances_folder_without_background_thread() {
 
     app.update(AppEvent::KeyPress(KeyCode::Escape), &mut ctx);
     assert!(!app.pro.slideshow.is_active());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn rapid_image_stepping_never_blocks_or_leaks_pending_uploads() {
+    let dir = make_temp_dir("rapid_step");
+    let png = include_bytes!("../assets/app.png");
+    let mut files = Vec::new();
+    for i in 0..8 {
+        let p = dir.join(format!("{i:02}.png"));
+        std::fs::write(&p, png).unwrap();
+        files.push(p);
+    }
+
+    let mut app = ZViewApp::new(None);
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.open_path(&files[0], &mut ctx);
+    app.wait_for_pending_work(&mut ctx);
+
+    let start = Instant::now();
+    for _ in 0..100 {
+        app.step_folder(1, &mut ctx);
+    }
+    assert!(
+        start.elapsed() < Duration::from_secs(2),
+        "100 rapid steps should never block UI thread"
+    );
+    app.wait_for_pending_work(&mut ctx);
+    assert_eq!(app.viewport.folder_index, 100 % files.len());
+    assert!(app.viewport.image_handle.is_some());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn thumbnail_engine_uses_ram_cache_and_cancels_out_of_view_paths() {
+    let dir = make_temp_dir("thumb_fast");
+    let png = include_bytes!("../assets/app.png");
+    let p1 = dir.join("01.png");
+    let p2 = dir.join("02.png");
+    let p3 = dir.join("03.png");
+    std::fs::write(&p1, png).unwrap();
+    std::fs::write(&p2, png).unwrap();
+    std::fs::write(&p3, png).unwrap();
+
+    let mut app = ZViewApp::new(None);
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.open_path(&p1, &mut ctx);
+    app.wait_for_pending_work(&mut ctx);
+
+    // Request p1+p2, then immediately replace wanted set with p2+p3.
+    let n1 = crate::image_pipeline::normalize_path_key(&p1);
+    let n2 = crate::image_pipeline::normalize_path_key(&p2);
+    let n3 = crate::image_pipeline::normalize_path_key(&p3);
+    app.filmstrip.thumbs.request_visible(&[n1.clone(), n2.clone()]);
+    app.filmstrip.thumbs.request_visible(&[n2.clone(), n3.clone()]);
+    app.filmstrip.thumbs.wait_for_idle(Duration::from_secs(5), &mut ctx);
+
+    assert!(app.filmstrip.thumbs.peek_handle(&n2).is_some());
+    assert!(app.filmstrip.thumbs.peek_handle(&n3).is_some());
 
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -234,7 +234,9 @@ impl ZViewApp {
         let s = self.tr();
         let vp = self.viewport_rect(ctx);
         let xf = self.effective_transform();
-        let slot_a = self.pro.compare.slot_a.as_ref().unwrap();
+        let Some(slot_a) = self.pro.compare.slot_a.as_ref() else {
+            return box_el().flex_1().h_full().bg(t.bg_primary);
+        };
         let split_px = (vp.w * self.pro.compare.split_ratio).clamp(8.0, (vp.w - 8.0).max(8.0));
         let b_name = self
             .viewport

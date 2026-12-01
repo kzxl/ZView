@@ -82,16 +82,19 @@ pub struct ZViewApp {
 
 impl ZViewApp {
     pub fn new(initial_path: Option<PathBuf>) -> Self {
+        let viewport = viewport::ViewportState::default();
+        let mut filmstrip = filmstrip::FilmstripState::default();
+        filmstrip.thumbs.attach_ram_cache(viewport.pipeline.cache_arc());
         Self {
             initial_path,
             persist_config: false,
             start_dark_theme: true,
             language: i18n::Language::default(),
             drawer_width: 310.0,
-            viewport: viewport::ViewportState::default(),
+            viewport,
             exif: exif_drawer::ExifDrawerState::default(),
             settings: settings_drawer::SettingsDrawerState::default(),
-            filmstrip: filmstrip::FilmstripState::default(),
+            filmstrip,
             context_menu: context_menu::ContextMenuState::default(),
             pro: pro_suite::ProSuiteState::default(),
             rename: rename_modal::RenameModalState::default(),

@@ -59,13 +59,13 @@ impl FileWatcher {
             .name("zview-watch".to_string())
             .spawn(move || {
                 let (lock, cvar) = &*state_bg;
-                let mut inner = lock.lock().unwrap();
+                let mut inner = lock.lock().unwrap_or_else(|e| e.into_inner());
                 loop {
                     if inner.shutdown {
                         break;
                     }
                     if !inner.enabled || inner.target.is_none() {
-                        inner = cvar.wait(inner).unwrap();
+                        inner = cvar.wait(inner).unwrap_or_else(|e| e.into_inner());
                         continue;
                     }
                     let target = inner.target.clone();
@@ -75,7 +75,7 @@ impl FileWatcher {
                     if let Some(ref path) = target {
                         if let Some(new_stamp) = stamp_for(path) {
                             if new_stamp.len > 0 && Some(new_stamp) != last {
-                                let mut guard = lock.lock().unwrap();
+                                let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
                                 if guard.target.as_ref() == Some(path) {
                                     guard.last_stamp = Some(new_stamp);
                                     guard.pending_reload = Some(path.clone());
@@ -86,17 +86,17 @@ impl FileWatcher {
                                 inner = guard;
                                 let (g, _) = cvar
                                     .wait_timeout(inner, Duration::from_millis(250))
-                                    .unwrap();
+                                    .unwrap_or_else(|e| e.into_inner());
                                 inner = g;
                                 continue;
                             }
                         }
                     }
 
-                    let guard = lock.lock().unwrap();
+                    let guard = lock.lock().unwrap_or_else(|e| e.into_inner());
                     let (g, _) = cvar
                         .wait_timeout(guard, Duration::from_millis(250))
-                        .unwrap();
+                        .unwrap_or_else(|e| e.into_inner());
                     inner = g;
                 }
             })
@@ -116,7 +116,7 @@ impl FileWatcher {
     pub fn watch(&self, path: PathBuf) {
         let stamp = stamp_for(&path);
         let (lock, cvar) = &*self.state;
-        let mut inner = lock.lock().unwrap();
+        let mut inner = lock.lock().unwrap_or_else(|e| e.into_inner());
         inner.target = Some(path);
         inner.last_stamp = stamp;
         inner.pending_reload = None;
@@ -125,7 +125,7 @@ impl FileWatcher {
 
     pub fn clear(&self) {
         let (lock, cvar) = &*self.state;
-        let mut inner = lock.lock().unwrap();
+        let mut inner = lock.lock().unwrap_or_else(|e| e.into_inner());
         inner.target = None;
         inner.last_stamp = None;
         inner.pending_reload = None;
@@ -134,7 +134,7 @@ impl FileWatcher {
 
     pub fn set_enabled(&self, enabled: bool) {
         let (lock, cvar) = &*self.state;
-        let mut inner = lock.lock().unwrap();
+        let mut inner = lock.lock().unwrap_or_else(|e| e.into_inner());
         inner.enabled = enabled;
         if !enabled {
             inner.pending_reload = None;
@@ -146,7 +146,7 @@ impl FileWatcher {
 
     pub fn take_changed(&self) -> Option<PathBuf> {
         let (lock, _) = &*self.state;
-        lock.lock().unwrap().pending_reload.take()
+        lock.lock().unwrap_or_else(|e| e.into_inner()).pending_reload.take()
     }
 }
 

@@ -173,7 +173,6 @@ impl ZViewApp {
         self.viewport.active_generation = gen;
         self.viewport.loading_path = Some(path.to_path_buf());
         self.viewport.error_msg = None;
-        self.schedule_neighbor_prefetch();
     }
 
     fn schedule_neighbor_prefetch(&self) {
@@ -261,6 +260,7 @@ impl ZViewApp {
                 };
                 let load_ms = decoded.metadata.decode_latency_ms;
                 self.apply_ready_image(resp.path, handle, size, &decoded, source, load_ms, ctx);
+                self.schedule_neighbor_prefetch();
             }
             Err(err) => {
                 self.viewport.image_handle = None;
