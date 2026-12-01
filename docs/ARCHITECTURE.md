@@ -67,6 +67,11 @@ Source code MUST be partitioned into four layers under `src/`:
 - `trait` abstractions are introduced **only** at genuine polymorphism seams (`zero_ui::ZWidget` for composable GPU controls, or cross-OS platform backends) — never speculative single-implementation `IFoo` wrappers.
 - Every source file MUST stay modular and concise (`< 450 LOC`).
 
+### `A6` — Binary Size, Feature Gating & Distribution Packaging
+Synced with the upstream workspace standard in `ZeroRust/docs/DESKTOP_APP_ARCHITECTURE.md`:
+- **Static Single Binary Default**: Standalone desktop apps like `ZView` ship as a single static executable with fat LTO, `strip = true`, `panic = "abort"`, and `opt-level = "s"`/`"z"` paired with `opt-level = 3` overrides on `zero-simd` / `zero-image` hot paths (avoid pure Rust `dylib` for single-app delivery because losing cross-crate LTO increases total footprint; reserve `dylib` for multi-app `ZeroSuite` bundles or `cdylib` C-ABI plugins for heavy lazy-loaded codecs).
+- **OS-Scoped Backends & Opt-In Codecs**: Disable unused `wgpu` GPU backends (`dx12` + `wgsl` on Windows unless `vulkan-fallback` is requested), gate heavy codecs via Cargo features, and audit `cargo tree --duplicates` to eliminate duplicate transitive crates.
+
 ---
 
 ## 3. Rust API & Idiomatic Conventions
