@@ -17,6 +17,7 @@
 - **Virtualized Filmstrip & Parallel Thumbnail Engine**: Bottom filmstrip (`B`) with **`Fill` / `Fit` / `Strip`** thumbnail sizing, `SortBy` + direction controls (`Name`, `Date`, `Size`, `Ext`), instant filename filter (`Ctrl+F` / `/`), and parallel 128px thumbnail decoding via `WorkStealingPool`.
 - **Dual Context Menus, Fullscreen & Persistent Config**: In-app right-click context menu (`Reveal in Explorer`, `Copy Path`, transforms, display toggles, Windows shell registration), HKCU Windows Explorer integration (`--register-context` / `--unregister-context`), borderless fullscreen (`F11`), and automatic preference persistence (`config.cfg`).
 - **Settings Drawer & Multi-Language UI (`S`)**: Slide-in right-hand Settings drawer (`S`) with live language switching (**English / Tiếng Việt / 日本語**), theme selector, filmstrip thumbnail fit controls, display overlay switches, and Windows Explorer menu registration status.
+- **Clipboard, Recycle Bin, Live Auto-Reload & Animation**: Copy/paste decoded DIB images (`Ctrl+C` / `Ctrl+V`), safe Recycle Bin deletion (`Del` via `SHFileOperationW`), zero-CPU idle live file auto-reload preserving zoom/pan/rotation, and async frame-accurate playback for animated **GIF & WebP** (`P`, `.`, `,`).
 
 ---
 
@@ -40,6 +41,9 @@
 | **`B`** | Toggle virtualized bottom filmstrip |
 | **`F11`** | Toggle borderless fullscreen |
 | **`Ctrl+Shift+C`** | Copy current file path to clipboard |
+| **`Ctrl+C` / `Ctrl+V`** | Copy current image / Paste image from clipboard |
+| **`Del`** | Move current image file to Windows Recycle Bin |
+| **`P` / `.` / `,`** | Play/pause animation, next frame, previous frame (GIF/WebP) |
 | **`Ctrl+F` / `/`** | Open filmstrip and focus filename filter |
 | **`I`** | Toggle EXIF & Histogram drawer |
 | **`S`** | Toggle Settings drawer (language, theme, filmstrip, display, Explorer menu) |
@@ -61,8 +65,12 @@ ZView/
 └── src/
     ├── main.rs             # ZViewApp state machine, event loop, CLI entry point
     ├── config.rs           # Zero-dependency configuration persistence
-    ├── i18n.rs             # Static localization tables (English, Vietnamese, Japanese)
+    ├── i18n.rs             # Static localization engine & English table
+    ├── i18n_locales.rs     # Vietnamese and Japanese localization tables
     ├── settings_drawer.rs  # Right-hand Settings drawer (language, theme, display, shell)
+    ├── media_ops.rs        # Clipboard image, Recycle Bin delete, folder navigation & reload
+    ├── file_watcher.rs     # Background file-change watcher for live auto-reload
+    ├── animation_player.rs # Multi-frame GIF/WebP decoder & timer playback engine
     ├── context_menu.rs     # In-app right-click floating context menu
     ├── shell_menu.rs       # Windows HKCU Explorer context menu & file reveal
     ├── image_pipeline.rs   # Async decode, neighbor prefetch, and dir scan workers

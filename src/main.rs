@@ -1,11 +1,15 @@
+mod animation_player;
 mod config;
 mod context_menu;
 mod exif_drawer;
+mod file_watcher;
 mod filmstrip;
 mod forensics;
 mod gpu_cache;
 mod i18n;
+mod i18n_locales;
 mod image_pipeline;
+mod media_ops;
 mod settings_drawer;
 mod shell_menu;
 mod statusbar;
@@ -18,6 +22,8 @@ mod viewport;
 mod tests;
 #[cfg(test)]
 mod tests_i18n;
+#[cfg(test)]
+mod tests_media;
 
 use config::AppConfig;
 use context_menu::{
@@ -101,7 +107,7 @@ impl ZViewApp {
             self.open_filtered_slot((action - ACT_FILMSTRIP_BASE) as usize, ctx);
             return;
         }
-        if self.handle_settings_action(action, ctx) {
+        if self.handle_settings_action(action, ctx) || self.handle_media_action(action, ctx) {
             return;
         }
         match action {
@@ -245,6 +251,11 @@ impl ZApplication for ZViewApp {
         ctx.set_track_mouse_move(true);
         let waker = ctx.waker();
         self.viewport.pipeline.attach_waker(waker.clone());
+        self.viewport.watcher.attach_waker(waker.clone());
+        self.viewport
+            .watcher
+            .set_enabled(self.viewport.auto_reload);
+        self.viewport.animation.attach_waker(waker.clone());
         self.filmstrip.thumbs.attach_waker(waker);
         if let Some(path) = self.initial_path.clone() {
             self.open_path(&path, ctx);
@@ -306,6 +317,16 @@ impl ZApplication for ZViewApp {
                 KeyCode::KeyC if ctx.modifiers.ctrl && ctx.modifiers.shift => {
                     self.handle_action(ACT_COPY_PATH, ctx);
                 }
+                KeyCode::KeyC if ctx.modifiers.ctrl => {
+                    self.handle_action(media_ops::ACT_COPY_IMAGE, ctx);
+                }
+                KeyCode::KeyV if ctx.modifiers.ctrl => {
+                    self.handle_action(media_ops::ACT_PASTE_IMAGE, ctx);
+                }
+                KeyCode::Delete => self.handle_action(media_ops::ACT_DELETE_FILE, ctx),
+                KeyCode::KeyP => self.handle_action(media_ops::ACT_ANIM_PLAY_PAUSE, ctx),
+                KeyCode::Period => self.handle_action(media_ops::ACT_ANIM_NEXT_FRAME, ctx),
+                KeyCode::Comma => self.handle_action(media_ops::ACT_ANIM_PREV_FRAME, ctx),
                 KeyCode::KeyF if ctx.modifiers.ctrl => {
                     self.filmstrip.open = true;
                     self.sync_filmstrip_to_active(ctx);
@@ -385,20 +406,10 @@ impl ZApplication for ZViewApp {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|a| a == "--register-context") {
-        if let Err(e) = shell_menu::register(None) {
-            eprintln!("Failed to register context menu: {e}");
-            std::process::exit(1);
+    if let Some(code) = shell_menu::handle_cli_flags(&args) {
+        if code != 0 {
+            std::process::exit(code);
         }
-        println!("ZView Explorer context menu registered.");
-        return;
-    }
-    if args.iter().any(|a| a == "--unregister-context") {
-        if let Err(e) = shell_menu::unregister() {
-            eprintln!("Failed to unregister context menu: {e}");
-            std::process::exit(1);
-        }
-        println!("ZView Explorer context menu removed.");
         return;
     }
 

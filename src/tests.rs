@@ -421,6 +421,7 @@ fn config_roundtrip_preserves_all_preferences() {
         sort_by: SortBy::DateModified,
         sort_dir: SortDirection::Descending,
         language: i18n::Language::Vi,
+        auto_reload: false,
     };
     assert_eq!(AppConfig::from_text(&cfg.to_text()), cfg);
 }
@@ -437,11 +438,9 @@ fn checkerboard_and_fullscreen_toggle_state() {
     let mut ctx = UiContext::new(ZTheme::obsidian_dark());
     assert!(app.viewport.checkerboard);
     assert_ne!(app.effective_transform().to_shader_flags() & 128, 0);
-
     app.update(AppEvent::Click(ACT_TOGGLE_CHECKERBOARD), &mut ctx);
     assert!(!app.viewport.checkerboard);
     assert_eq!(app.effective_transform().to_shader_flags() & 128, 0);
-
     app.update(AppEvent::Click(ACT_TOGGLE_FULLSCREEN), &mut ctx);
     assert!(ctx.fullscreen);
     app.update(AppEvent::KeyPress(KeyCode::Escape), &mut ctx);

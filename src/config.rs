@@ -15,6 +15,7 @@ pub struct AppConfig {
     pub sort_by: SortBy,
     pub sort_dir: SortDirection,
     pub language: Language,
+    pub auto_reload: bool,
 }
 
 impl Default for AppConfig {
@@ -28,6 +29,7 @@ impl Default for AppConfig {
             sort_by: SortBy::Name,
             sort_dir: SortDirection::Ascending,
             language: Language::En,
+            auto_reload: true,
         }
     }
 }
@@ -45,7 +47,7 @@ impl AppConfig {
             SortDirection::Descending => "desc",
         };
         format!(
-            "dark_theme={}\nexif_open={}\nfilmstrip_open={}\nthumb_fit={}\ncheckerboard={}\nsort_by={}\nsort_dir={}\nlanguage={}\n",
+            "dark_theme={}\nexif_open={}\nfilmstrip_open={}\nthumb_fit={}\ncheckerboard={}\nsort_by={}\nsort_dir={}\nlanguage={}\nauto_reload={}\n",
             self.dark_theme,
             self.exif_open,
             self.filmstrip_open,
@@ -54,6 +56,7 @@ impl AppConfig {
             sort_name,
             sort_dir,
             self.language.code(),
+            self.auto_reload,
         )
     }
 
@@ -91,6 +94,7 @@ impl AppConfig {
                     };
                 }
                 "language" => cfg.language = Language::from_str_lossy(val),
+                "auto_reload" => cfg.auto_reload = parse_bool(val, cfg.auto_reload),
                 _ => {}
             }
         }
@@ -154,6 +158,7 @@ impl ZViewApp {
         app.filmstrip.sort_by = cfg.sort_by;
         app.filmstrip.sort_dir = cfg.sort_dir;
         app.viewport.checkerboard = cfg.checkerboard;
+        app.viewport.auto_reload = cfg.auto_reload;
         app
     }
 
@@ -167,6 +172,7 @@ impl ZViewApp {
             sort_by: self.filmstrip.sort_by,
             sort_dir: self.filmstrip.sort_dir,
             language: self.language,
+            auto_reload: self.viewport.auto_reload,
         }
     }
 }

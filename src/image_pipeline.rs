@@ -193,6 +193,10 @@ impl ImagePipeline {
         Some(hit)
     }
 
+    pub fn evict(&self, path: &Path) {
+        self.cache.remove(path);
+    }
+
     pub fn request_decode(&mut self, path: PathBuf, include_histogram: bool) -> u64 {
         self.misses += 1;
         let generation = self.gate.advance();

@@ -1,3 +1,5 @@
+use crate::animation_player::AnimationPlayer;
+use crate::file_watcher::FileWatcher;
 use crate::forensics::PixelProbe;
 use crate::gpu_cache::{GpuTextureCache, LoadSource};
 use crate::image_pipeline::{
@@ -37,6 +39,12 @@ pub struct ViewportState {
     pub folder_index: usize,
     pub pipeline: ImagePipeline,
     pub gpu_cache: GpuTextureCache,
+    pub auto_reload: bool,
+    pub preserve_view_on_reload: bool,
+    pub ephemeral_handle: Option<ImageHandle>,
+    pub status_notice: Option<(String, Instant)>,
+    pub watcher: FileWatcher,
+    pub animation: AnimationPlayer,
 }
 
 impl Default for ViewportState {
@@ -66,6 +74,12 @@ impl Default for ViewportState {
             folder_index: 0,
             pipeline: ImagePipeline::default(),
             gpu_cache: GpuTextureCache::default(),
+            auto_reload: true,
+            preserve_view_on_reload: false,
+            ephemeral_handle: None,
+            status_notice: None,
+            watcher: FileWatcher::default(),
+            animation: AnimationPlayer::default(),
         }
     }
 }
@@ -122,39 +136,7 @@ impl ZViewApp {
         }
     }
 
-    pub(super) fn rescan_current_folder(&mut self) {
-        if let Some(dir) = self.viewport.current_dir.clone() {
-            let target = self.viewport.current_path.clone().unwrap_or_default();
-            self.viewport.dir_scan_pending = true;
-            self.filmstrip.thumbs.invalidate_pending();
-            self.viewport.active_dir_gen = self.viewport.pipeline.request_dir_scan(
-                dir,
-                target,
-                self.filmstrip.sort_by,
-                self.filmstrip.sort_dir,
-            );
-        }
-    }
-
-    pub(super) fn step_folder(&mut self, delta: isize, ctx: &mut UiContext) {
-        let len = self.viewport.folder_files.len();
-        if len <= 1 {
-            return;
-        }
-        let next = ((self.viewport.folder_index as isize + delta).rem_euclid(len as isize)) as usize;
-        self.load_folder_index(next, ctx);
-    }
-
-    pub(super) fn load_folder_index(&mut self, idx: usize, ctx: &mut UiContext) {
-        let Some(path) = self.viewport.folder_files.get(idx).cloned() else {
-            return;
-        };
-        self.viewport.folder_index = idx;
-        self.load_single_file(&path, ctx);
-        self.sync_filmstrip_to_active(ctx);
-    }
-
-    fn load_single_file(&mut self, path: &Path, ctx: &mut UiContext) {
+    pub(crate) fn load_single_file(&mut self, path: &Path, ctx: &mut UiContext) {
         let t0 = Instant::now();
         if let Some(decoded) = self.viewport.pipeline.try_get_cached(path) {
             let (handle, size, source) = if let Some((h, sz)) = self.viewport.gpu_cache.get(path) {
@@ -226,14 +208,21 @@ impl ZViewApp {
         load_ms: f64,
         ctx: &mut UiContext,
     ) {
+        if let Some(old) = self.viewport.ephemeral_handle.take() {
+            ctx.remove_image(old);
+        }
+        let preserve = self.viewport.preserve_view_on_reload;
+        self.viewport.preserve_view_on_reload = false;
         self.viewport.image_size = size;
         self.viewport.image_handle = Some(handle);
-        self.viewport.current_path = Some(path);
+        self.viewport.current_path = Some(path.clone());
         self.viewport.current_decoded = Some(Arc::clone(decoded));
         self.viewport.error_msg = None;
-        self.viewport.zoom = 1.0;
-        self.viewport.pan = (0.0, 0.0);
-        self.viewport.transform.reset();
+        if !preserve {
+            self.viewport.zoom = 1.0;
+            self.viewport.pan = (0.0, 0.0);
+            self.viewport.transform.reset();
+        }
         self.viewport.pixel_probe = None;
         self.viewport.load_source = source;
         self.viewport.last_load_ms = load_ms;
@@ -243,6 +232,8 @@ impl ZViewApp {
         if self.exif.open {
             self.ensure_histogram_computed();
         }
+        self.viewport.watcher.watch(path.clone());
+        self.viewport.animation.request_for_path(&path, ctx);
     }
 
     fn apply_decode_response(&mut self, resp: DecodeResponse, ctx: &mut UiContext) {
@@ -313,6 +304,7 @@ impl ZViewApp {
         if let Some(dir_resp) = self.viewport.pipeline.poll_dir_scan() {
             self.apply_dir_scan_response(dir_resp, ctx);
         }
+        self.poll_media_ticks(ctx);
         self.filmstrip.thumbs.poll_uploads(ctx);
     }
 

@@ -1,4 +1,5 @@
 use crate::filmstrip::ACT_TOGGLE_FILMSTRIP;
+use crate::media_ops::ACT_ANIM_PLAY_PAUSE;
 use crate::settings_drawer::ACT_TOGGLE_SETTINGS;
 use crate::{
     ZViewApp, ACT_FLIP_H, ACT_FLIP_V, ACT_NEXT_IMG, ACT_OPEN_FILE, ACT_PREV_IMG, ACT_ROTATE_CW,
@@ -16,7 +17,7 @@ impl ZViewApp {
         let zoom_str = format!("{:.0}%", self.viewport.zoom * 100.0);
         let grid_active = self.effective_transform().pixel_grid;
 
-        row()
+        let mut bar = row()
             .w_full()
             .h(42.0)
             .px(10.0)
@@ -38,8 +39,18 @@ impl ZViewApp {
             .child(z_button_ghost(s.flip_h, ACT_FLIP_H, t))
             .child(z_button_ghost(s.flip_v, ACT_FLIP_V, t))
             .child(z_toggle_button(s.grid_btn, grid_active, ACT_TOGGLE_GRID, t))
-            .child(spacer())
-            .child(z_badge(&zoom_str, t.bg_input, t.primary_accent))
+            .child(spacer());
+
+        if let Some((cur, total, playing)) = self.viewport.animation.frame_info() {
+            let anim_label = if playing {
+                format!("{} {cur}/{total}", s.anim_pause)
+            } else {
+                format!("{} {cur}/{total}", s.anim_play)
+            };
+            bar = bar.child(z_toggle_button(&anim_label, playing, ACT_ANIM_PLAY_PAUSE, t));
+        }
+
+        bar.child(z_badge(&zoom_str, t.bg_input, t.primary_accent))
             .child(z_divider_v(t))
             .child(z_toggle_button(
                 s.filmstrip_btn,

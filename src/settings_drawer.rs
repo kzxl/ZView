@@ -3,6 +3,7 @@ use crate::context_menu::{
 };
 use crate::filmstrip::{ThumbFitMode, ACT_TOGGLE_FILMSTRIP};
 use crate::i18n::Language;
+use crate::media_ops::ACT_TOGGLE_AUTO_RELOAD;
 use crate::{shell_menu, ZViewApp, ACT_TOGGLE_EXIF, ACT_TOGGLE_GRID};
 use zero_ui::{
     col, row, spacer, text, z_button_ghost, z_button_secondary, z_divider_h,
@@ -167,6 +168,12 @@ impl ZViewApp {
                 t,
             ))
             .child(z_switch(s.opt_exif, self.exif.open, ACT_TOGGLE_EXIF, t))
+            .child(z_switch(
+                s.opt_auto_reload,
+                self.viewport.auto_reload,
+                ACT_TOGGLE_AUTO_RELOAD,
+                t,
+            ))
             .child(z_divider_h(t))
             .child(section_label(s.sec_system, t))
             .child(text(shell_status).font_size(11.5).color(t.text_secondary))

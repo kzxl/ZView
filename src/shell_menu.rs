@@ -122,6 +122,89 @@ pub fn unregister() -> Result<(), String> {
     }
 }
 
+pub fn encode_double_null_utf16(path: &Path) -> Vec<u16> {
+    let raw = path.to_string_lossy();
+    let clean = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
+    let mut wide: Vec<u16> = clean.encode_utf16().collect();
+    wide.push(0);
+    wide.push(0);
+    wide
+}
+
+pub fn move_to_recycle_bin(path: &Path) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::ffi::c_void;
+
+        const FO_DELETE: u32 = 3;
+        const FOF_SILENT: u16 = 0x0004;
+        const FOF_NOCONFIRMATION: u16 = 0x0010;
+        const FOF_ALLOWUNDO: u16 = 0x0040;
+        const FOF_NOERRORUI: u16 = 0x0400;
+
+        #[repr(C)]
+        struct ShFileOpStructW {
+            hwnd: *mut c_void,
+            w_func: u32,
+            p_from: *const u16,
+            p_to: *const u16,
+            f_flags: u16,
+            f_any_operations_aborted: i32,
+            h_name_mappings: *mut c_void,
+            lpsz_progress_title: *const u16,
+        }
+
+        #[link(name = "shell32")]
+        extern "system" {
+            fn SHFileOperationW(lp_file_op: *mut ShFileOpStructW) -> i32;
+        }
+
+        let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+        let from_wide = encode_double_null_utf16(&abs);
+        let mut op = ShFileOpStructW {
+            hwnd: std::ptr::null_mut(),
+            w_func: FO_DELETE,
+            p_from: from_wide.as_ptr(),
+            p_to: std::ptr::null(),
+            f_flags: FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI,
+            f_any_operations_aborted: 0,
+            h_name_mappings: std::ptr::null_mut(),
+            lpsz_progress_title: std::ptr::null(),
+        };
+        let rc = unsafe { SHFileOperationW(&mut op) };
+        if rc == 0 && op.f_any_operations_aborted == 0 {
+            Ok(())
+        } else {
+            Err(format!("SHFileOperationW failed with code {rc}"))
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = path;
+        Err("Recycle Bin is only supported on Windows".to_string())
+    }
+}
+
+pub fn handle_cli_flags(args: &[String]) -> Option<i32> {
+    if args.iter().any(|a| a == "--register-context") {
+        if let Err(e) = register(None) {
+            eprintln!("Failed to register context menu: {e}");
+            return Some(1);
+        }
+        println!("ZView Explorer context menu registered.");
+        return Some(0);
+    }
+    if args.iter().any(|a| a == "--unregister-context") {
+        if let Err(e) = unregister() {
+            eprintln!("Failed to unregister context menu: {e}");
+            return Some(1);
+        }
+        println!("ZView Explorer context menu removed.");
+        return Some(0);
+    }
+    None
+}
+
 pub fn reveal_in_explorer(path: &Path) {
     #[cfg(target_os = "windows")]
     {

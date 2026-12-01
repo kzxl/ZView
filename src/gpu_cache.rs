@@ -108,4 +108,14 @@ impl GpuTextureCache {
     pub fn hits(&self) -> u64 {
         self.hits
     }
+
+    pub fn remove(&mut self, path: &Path, ctx: &mut UiContext) -> bool {
+        let Some(pos) = self.entries.iter().position(|e| e.path == path) else {
+            return false;
+        };
+        let entry = self.entries.remove(pos);
+        self.current_bytes = self.current_bytes.saturating_sub(entry.bytes);
+        ctx.remove_image(entry.handle);
+        true
+    }
 }

@@ -69,6 +69,11 @@ impl ThumbnailEngine {
         self.gpu_thumbs.len()
     }
 
+    pub fn evict(&mut self, path: &Path, ctx: &mut UiContext) {
+        self.in_flight.remove(path);
+        self.gpu_thumbs.remove(path, ctx);
+    }
+
     pub fn request_visible(&mut self, paths: &[PathBuf]) {
         let gen_token = self.gate.current();
         for path in paths {

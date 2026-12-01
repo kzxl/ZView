@@ -1,4 +1,5 @@
 use crate::filmstrip::ACT_TOGGLE_FILMSTRIP;
+use crate::media_ops::{ACT_ANIM_PLAY_PAUSE, ACT_COPY_IMAGE, ACT_DELETE_FILE, ACT_PASTE_IMAGE};
 use crate::settings_drawer::ACT_TOGGLE_SETTINGS;
 use crate::{
     shell_menu, ZViewApp, ACT_FLIP_H, ACT_FLIP_V, ACT_OPEN_FILE, ACT_ROTATE_CCW, ACT_ROTATE_CW,
@@ -16,8 +17,8 @@ pub const ACT_COPY_PATH: u64 = 27;
 pub const ACT_REVEAL_EXPLORER: u64 = 28;
 pub const ACT_TOGGLE_SHELL_MENU: u64 = 29;
 
-const MENU_WIDTH: f32 = 236.0;
-const MENU_EST_HEIGHT: f32 = 436.0;
+const MENU_WIDTH: f32 = 240.0;
+const MENU_EST_HEIGHT: f32 = 490.0;
 
 #[derive(Default)]
 pub struct ContextMenuState {
@@ -41,6 +42,7 @@ impl ZViewApp {
         let t = &ctx.theme;
         let s = self.tr();
         let has_image = self.viewport.current_path.is_some();
+        let has_decoded = self.viewport.current_decoded.is_some();
         let grid_on = self.effective_transform().pixel_grid;
 
         let mut menu = col()
@@ -54,8 +56,12 @@ impl ZViewApp {
             .bg(t.bg_card)
             .border(1.0, t.border_default)
             .z_index(100)
-            .child(menu_row(s.ctx_open, "Ctrl+O", false, ACT_OPEN_FILE, t));
+            .child(menu_row(s.ctx_open, "Ctrl+O", false, ACT_OPEN_FILE, t))
+            .child(menu_row(s.ctx_paste_image, "Ctrl+V", false, ACT_PASTE_IMAGE, t));
 
+        if has_decoded {
+            menu = menu.child(menu_row(s.ctx_copy_image, "Ctrl+C", false, ACT_COPY_IMAGE, t));
+        }
         if has_image {
             menu = menu
                 .child(menu_row(s.ctx_reveal, "", false, ACT_REVEAL_EXPLORER, t))
@@ -65,7 +71,17 @@ impl ZViewApp {
                     false,
                     ACT_COPY_PATH,
                     t,
-                ));
+                ))
+                .child(menu_row(s.ctx_delete_file, "Del", false, ACT_DELETE_FILE, t));
+        }
+
+        if let Some((_, _, playing)) = self.viewport.animation.frame_info() {
+            let anim_label = if playing {
+                s.ctx_anim_pause
+            } else {
+                s.ctx_anim_play
+            };
+            menu = menu.child(menu_row(anim_label, "P", playing, ACT_ANIM_PLAY_PAUSE, t));
         }
 
         let shell_label = if self.context_menu.shell_registered {
