@@ -342,6 +342,7 @@ impl ZViewApp {
 
     pub(super) fn view_viewport(&self, ctx: &UiContext) -> Element {
         let t = &ctx.theme;
+        let s = self.tr();
         if let Some(handle) = self.viewport.image_handle {
             return box_el()
                 .flex_1()
@@ -380,13 +381,13 @@ impl ZViewApp {
                         .border(1.0, t.border_default)
                         .items_center()
                         .child(
-                            text(format!("Decoding {name}..."))
+                            text(format!("{} {name}...", s.decoding_prefix))
                                 .font_size(14.0)
                                 .bold()
                                 .color(t.text_primary),
                         )
                         .child(
-                            text("Running zero-image background decode")
+                            text(s.decoding_sub)
                                 .font_size(12.0)
                                 .color(t.text_secondary),
                         ),
@@ -408,9 +409,9 @@ impl ZViewApp {
                         .bg(t.bg_card)
                         .border(1.0, t.danger)
                         .items_center()
-                        .child(text("Unable to decode image").font_size(15.0).bold().color(t.danger))
+                        .child(text(s.decode_error).font_size(15.0).bold().color(t.danger))
                         .child(text(err.clone()).font_size(12.0).color(t.text_secondary))
-                        .child(z_button_primary("Open Another Image", ACT_OPEN_FILE, t)),
+                        .child(z_button_primary(s.open_another, ACT_OPEN_FILE, t)),
                 );
         }
 
@@ -429,17 +430,17 @@ impl ZViewApp {
                     .border(1.0, t.border_default)
                     .items_center()
                     .child(
-                        text("ZView — ZeroUI Pure Rust")
+                        text(s.empty_title)
                             .font_size(16.0)
                             .bold()
                             .color(t.text_primary),
                     )
                     .child(
-                        text("Drag & drop an image or click Open Image (36+ formats via zero-image)")
+                        text(s.empty_subtitle)
                             .font_size(12.0)
                             .color(t.text_secondary),
                     )
-                    .child(z_button_primary("Open Image", ACT_OPEN_FILE, t)),
+                    .child(z_button_primary(s.open_image, ACT_OPEN_FILE, t)),
             )
     }
 }

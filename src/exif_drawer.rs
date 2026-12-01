@@ -14,6 +14,7 @@ impl Default for ExifDrawerState {
 impl ZViewApp {
     pub(super) fn view_exif_drawer(&self, ctx: &UiContext) -> Element {
         let t = &ctx.theme;
+        let s = self.tr();
         let mut panel = col()
             .w(310.0)
             .h_full()
@@ -26,13 +27,13 @@ impl ZViewApp {
                     .w_full()
                     .items_center()
                     .child(
-                        text("METADATA & HISTOGRAM")
+                        text(s.exif_header)
                             .font_size(11.0)
                             .bold()
                             .color(t.primary_accent),
                     )
                     .child(spacer())
-                    .child(z_button_ghost("Close", ACT_TOGGLE_EXIF, t)),
+                    .child(z_button_ghost(s.close, ACT_TOGGLE_EXIF, t)),
             )
             .child(z_divider_h(t));
 
@@ -44,19 +45,19 @@ impl ZViewApp {
                         .w_full()
                         .justify_between()
                         .child(
-                            text(format!("Luma: {:.1}", hist.average_luminance))
+                            text(format!("{}: {:.1}", s.luma, hist.average_luminance))
                                 .font_size(11.0)
                                 .mono()
                                 .color(t.text_secondary),
                         )
                         .child(
-                            text(format!("Shd: {:.1}%", hist.shadow_clip_percent))
+                            text(format!("{}: {:.1}%", s.shadow, hist.shadow_clip_percent))
                                 .font_size(11.0)
                                 .mono()
                                 .color(t.text_secondary),
                         )
                         .child(
-                            text(format!("Hi: {:.1}%", hist.highlight_clip_percent))
+                            text(format!("{}: {:.1}%", s.highlight, hist.highlight_clip_percent))
                                 .font_size(11.0)
                                 .mono()
                                 .color(t.text_secondary),
@@ -67,35 +68,31 @@ impl ZViewApp {
 
         if let Some(ref m) = self.viewport.metadata {
             panel = panel
-                .child(kv_row("File", &m.file_name, t))
+                .child(kv_row(s.file, &m.file_name, t))
                 .child(kv_row(
-                    "Resolution",
+                    s.resolution,
                     &format!("{} x {}", m.pixel_width, m.pixel_height),
                     t,
                 ))
-                .child(kv_row("Aspect", &m.aspect_ratio, t))
-                .child(kv_row("Size", &m.file_size_formatted, t))
-                .child(kv_row("Decoder", &m.decode_engine_info, t))
+                .child(kv_row(s.aspect, &m.aspect_ratio, t))
+                .child(kv_row(s.size, &m.file_size_formatted, t))
+                .child(kv_row(s.decoder, &m.decode_engine_info, t))
                 .child(kv_row(
-                    "Latency",
+                    s.latency,
                     &format!("{:.2} ms", m.decode_latency_ms),
                     t,
                 ));
             if m.has_exif {
                 panel = panel
                     .child(z_divider_h(t))
-                    .child(kv_row("Camera", &m.camera_model, t))
-                    .child(kv_row("Lens", &m.lens_model, t))
-                    .child(kv_row("ISO", &m.iso, t))
-                    .child(kv_row("Aperture", &m.f_number, t))
-                    .child(kv_row("Shutter", &m.exposure_time, t));
+                    .child(kv_row(s.camera, &m.camera_model, t))
+                    .child(kv_row(s.lens, &m.lens_model, t))
+                    .child(kv_row(s.iso, &m.iso, t))
+                    .child(kv_row(s.aperture, &m.f_number, t))
+                    .child(kv_row(s.shutter, &m.exposure_time, t));
             }
         } else {
-            panel = panel.child(
-                text("No image loaded. Open a file to inspect EXIF & histogram.")
-                    .font_size(12.0)
-                    .color(t.text_muted),
-            );
+            panel = panel.child(text(s.exif_empty).font_size(12.0).color(t.text_muted));
         }
 
         panel

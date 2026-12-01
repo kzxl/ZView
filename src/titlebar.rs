@@ -1,9 +1,11 @@
+use crate::settings_drawer::ACT_TOGGLE_SETTINGS;
 use crate::{ZViewApp, ACT_TOGGLE_INSPECTOR, ACT_TOGGLE_THEME};
 use zero_ui::{row, spacer, text, z_badge, z_button_ghost, z_toggle_button, Element, UiContext};
 
 impl ZViewApp {
     pub(super) fn view_titlebar(&self, ctx: &UiContext) -> Element {
         let t = &ctx.theme;
+        let s = self.tr();
         let title = self
             .viewport
             .metadata
@@ -20,7 +22,7 @@ impl ZViewApp {
                     )
                 }
             })
-            .unwrap_or_else(|| "ZView — Pure Rust GPU Workstation".to_string());
+            .unwrap_or_else(|| s.app_idle_title.to_string());
 
         row()
             .w_full()
@@ -34,13 +36,22 @@ impl ZViewApp {
             .child(text(title).font_size(12.0).bold().color(t.text_primary))
             .child(spacer())
             .child(z_toggle_button(
-                "F12 Inspector",
+                s.inspector,
                 ctx.inspector_enabled,
                 ACT_TOGGLE_INSPECTOR,
                 t,
             ))
             .child(z_button_ghost(
-                if t.is_dark { "Light" } else { "Dark" },
+                self.language.short_label(),
+                ACT_TOGGLE_SETTINGS,
+                t,
+            ))
+            .child(z_button_ghost(
+                if t.is_dark {
+                    s.theme_light
+                } else {
+                    s.theme_dark
+                },
                 ACT_TOGGLE_THEME,
                 t,
             ))

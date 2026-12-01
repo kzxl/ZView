@@ -16,6 +16,7 @@
 - **GPU Shader Transforms & Forensic Inspection**: Zero-cost WGSL rotation (`90° CW/CCW`), horizontal/vertical flip, automatic Nearest texel snapping (`>=400%`), sub-pixel grid overlay (`>=800%` or `G`), alpha checkerboard backdrop (`A`), zoom-to-cursor, real `1:1` pixel scale (`1`), `O(1)` live RGB/Hex color probe, and lazy histogram computation.
 - **Virtualized Filmstrip & Parallel Thumbnail Engine**: Bottom filmstrip (`B`) with **`Fill` / `Fit` / `Strip`** thumbnail sizing, `SortBy` + direction controls (`Name`, `Date`, `Size`, `Ext`), instant filename filter (`Ctrl+F` / `/`), and parallel 128px thumbnail decoding via `WorkStealingPool`.
 - **Dual Context Menus, Fullscreen & Persistent Config**: In-app right-click context menu (`Reveal in Explorer`, `Copy Path`, transforms, display toggles, Windows shell registration), HKCU Windows Explorer integration (`--register-context` / `--unregister-context`), borderless fullscreen (`F11`), and automatic preference persistence (`config.cfg`).
+- **Settings Drawer & Multi-Language UI (`S`)**: Slide-in right-hand Settings drawer (`S`) with live language switching (**English / Tiếng Việt / 日本語**), theme selector, filmstrip thumbnail fit controls, display overlay switches, and Windows Explorer menu registration status.
 
 ---
 
@@ -41,8 +42,9 @@
 | **`Ctrl+Shift+C`** | Copy current file path to clipboard |
 | **`Ctrl+F` / `/`** | Open filmstrip and focus filename filter |
 | **`I`** | Toggle EXIF & Histogram drawer |
+| **`S`** | Toggle Settings drawer (language, theme, filmstrip, display, Explorer menu) |
 | **`T`** | Toggle Obsidian Dark / Clean Light theme |
-| **`Esc`** | Close context menu, exit fullscreen, or close filmstrip |
+| **`Esc`** | Close context menu, Settings drawer, exit fullscreen, or close filmstrip |
 
 ---
 
@@ -59,6 +61,8 @@ ZView/
 └── src/
     ├── main.rs             # ZViewApp state machine, event loop, CLI entry point
     ├── config.rs           # Zero-dependency configuration persistence
+    ├── i18n.rs             # Static localization tables (English, Vietnamese, Japanese)
+    ├── settings_drawer.rs  # Right-hand Settings drawer (language, theme, display, shell)
     ├── context_menu.rs     # In-app right-click floating context menu
     ├── shell_menu.rs       # Windows HKCU Explorer context menu & file reveal
     ├── image_pipeline.rs   # Async decode, neighbor prefetch, and dir scan workers

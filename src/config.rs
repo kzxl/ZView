@@ -1,6 +1,9 @@
 use crate::filmstrip::ThumbFitMode;
+use crate::i18n::Language;
+use crate::ZViewApp;
 use std::path::PathBuf;
 use zero_image::{SortBy, SortDirection};
+use zero_ui::UiContext;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppConfig {
@@ -11,6 +14,7 @@ pub struct AppConfig {
     pub checkerboard: bool,
     pub sort_by: SortBy,
     pub sort_dir: SortDirection,
+    pub language: Language,
 }
 
 impl Default for AppConfig {
@@ -23,6 +27,7 @@ impl Default for AppConfig {
             checkerboard: true,
             sort_by: SortBy::Name,
             sort_dir: SortDirection::Ascending,
+            language: Language::En,
         }
     }
 }
@@ -40,7 +45,7 @@ impl AppConfig {
             SortDirection::Descending => "desc",
         };
         format!(
-            "dark_theme={}\nexif_open={}\nfilmstrip_open={}\nthumb_fit={}\ncheckerboard={}\nsort_by={}\nsort_dir={}\n",
+            "dark_theme={}\nexif_open={}\nfilmstrip_open={}\nthumb_fit={}\ncheckerboard={}\nsort_by={}\nsort_dir={}\nlanguage={}\n",
             self.dark_theme,
             self.exif_open,
             self.filmstrip_open,
@@ -48,6 +53,7 @@ impl AppConfig {
             self.checkerboard,
             sort_name,
             sort_dir,
+            self.language.code(),
         )
     }
 
@@ -84,6 +90,7 @@ impl AppConfig {
                         SortDirection::Ascending
                     };
                 }
+                "language" => cfg.language = Language::from_str_lossy(val),
                 _ => {}
             }
         }
@@ -132,5 +139,34 @@ fn parse_bool(val: &str, fallback: bool) -> bool {
         "true" | "1" => true,
         "false" | "0" => false,
         _ => fallback,
+    }
+}
+
+impl ZViewApp {
+    pub fn from_config(initial_path: Option<PathBuf>, cfg: &AppConfig, persist: bool) -> Self {
+        let mut app = Self::new(initial_path);
+        app.persist_config = persist;
+        app.start_dark_theme = cfg.dark_theme;
+        app.language = cfg.language;
+        app.exif.open = cfg.exif_open;
+        app.filmstrip.open = cfg.filmstrip_open;
+        app.filmstrip.thumb_fit = cfg.thumb_fit;
+        app.filmstrip.sort_by = cfg.sort_by;
+        app.filmstrip.sort_dir = cfg.sort_dir;
+        app.viewport.checkerboard = cfg.checkerboard;
+        app
+    }
+
+    pub fn snapshot_config(&self, ctx: &UiContext) -> AppConfig {
+        AppConfig {
+            dark_theme: ctx.theme.is_dark,
+            exif_open: self.exif.open,
+            filmstrip_open: self.filmstrip.open,
+            thumb_fit: self.filmstrip.thumb_fit,
+            checkerboard: self.viewport.checkerboard,
+            sort_by: self.filmstrip.sort_by,
+            sort_dir: self.filmstrip.sort_dir,
+            language: self.language,
+        }
     }
 }

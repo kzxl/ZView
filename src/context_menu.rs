@@ -1,4 +1,5 @@
 use crate::filmstrip::ACT_TOGGLE_FILMSTRIP;
+use crate::settings_drawer::ACT_TOGGLE_SETTINGS;
 use crate::{
     shell_menu, ZViewApp, ACT_FLIP_H, ACT_FLIP_V, ACT_OPEN_FILE, ACT_ROTATE_CCW, ACT_ROTATE_CW,
     ACT_TOGGLE_EXIF, ACT_TOGGLE_GRID, ACT_ZOOM_100, ACT_ZOOM_FIT,
@@ -15,8 +16,8 @@ pub const ACT_COPY_PATH: u64 = 27;
 pub const ACT_REVEAL_EXPLORER: u64 = 28;
 pub const ACT_TOGGLE_SHELL_MENU: u64 = 29;
 
-const MENU_WIDTH: f32 = 228.0;
-const MENU_EST_HEIGHT: f32 = 410.0;
+const MENU_WIDTH: f32 = 236.0;
+const MENU_EST_HEIGHT: f32 = 436.0;
 
 #[derive(Default)]
 pub struct ContextMenuState {
@@ -38,6 +39,7 @@ impl ZViewApp {
 
     pub(super) fn view_context_menu(&self, ctx: &UiContext) -> Element {
         let t = &ctx.theme;
+        let s = self.tr();
         let has_image = self.viewport.current_path.is_some();
         let grid_on = self.effective_transform().pixel_grid;
 
@@ -52,53 +54,66 @@ impl ZViewApp {
             .bg(t.bg_card)
             .border(1.0, t.border_default)
             .z_index(100)
-            .child(menu_row("Open Image...", "Ctrl+O", false, ACT_OPEN_FILE, t));
+            .child(menu_row(s.ctx_open, "Ctrl+O", false, ACT_OPEN_FILE, t));
 
         if has_image {
             menu = menu
-                .child(menu_row("Reveal in Explorer", "", false, ACT_REVEAL_EXPLORER, t))
-                .child(menu_row("Copy File Path", "Ctrl+Shift+C", false, ACT_COPY_PATH, t));
+                .child(menu_row(s.ctx_reveal, "", false, ACT_REVEAL_EXPLORER, t))
+                .child(menu_row(
+                    s.ctx_copy_path,
+                    "Ctrl+Shift+C",
+                    false,
+                    ACT_COPY_PATH,
+                    t,
+                ));
         }
 
         let shell_label = if self.context_menu.shell_registered {
-            "Unregister Explorer Menu"
+            s.ctx_shell_unreg
         } else {
-            "Register Explorer Menu"
+            s.ctx_shell_reg
         };
 
         menu = menu
             .child(z_divider_h(t))
-            .child(menu_row("Fit to Window", "F", false, ACT_ZOOM_FIT, t))
-            .child(menu_row("Actual Size (1:1)", "1", false, ACT_ZOOM_100, t))
-            .child(menu_row("Rotate 90 CW", "R", false, ACT_ROTATE_CW, t))
-            .child(menu_row("Rotate 90 CCW", "L", false, ACT_ROTATE_CCW, t))
-            .child(menu_row("Flip Horizontal", "H", false, ACT_FLIP_H, t))
-            .child(menu_row("Flip Vertical", "V", false, ACT_FLIP_V, t))
+            .child(menu_row(s.ctx_fit, "F", false, ACT_ZOOM_FIT, t))
+            .child(menu_row(s.ctx_actual, "1", false, ACT_ZOOM_100, t))
+            .child(menu_row(s.ctx_rot_cw, "R", false, ACT_ROTATE_CW, t))
+            .child(menu_row(s.ctx_rot_ccw, "L", false, ACT_ROTATE_CCW, t))
+            .child(menu_row(s.ctx_flip_h, "H", false, ACT_FLIP_H, t))
+            .child(menu_row(s.ctx_flip_v, "V", false, ACT_FLIP_V, t))
             .child(z_divider_h(t))
-            .child(menu_row("Sub-Pixel Grid", "G", grid_on, ACT_TOGGLE_GRID, t))
+            .child(menu_row(s.ctx_grid, "G", grid_on, ACT_TOGGLE_GRID, t))
             .child(menu_row(
-                "Alpha Checkerboard",
+                s.ctx_checkerboard,
                 "A",
                 self.viewport.checkerboard,
                 ACT_TOGGLE_CHECKERBOARD,
                 t,
             ))
             .child(menu_row(
-                "Filmstrip",
+                s.ctx_filmstrip,
                 "B",
                 self.filmstrip.open,
                 ACT_TOGGLE_FILMSTRIP,
                 t,
             ))
             .child(menu_row(
-                "EXIF & Scope",
+                s.ctx_exif,
                 "I",
                 self.exif.open,
                 ACT_TOGGLE_EXIF,
                 t,
             ))
             .child(menu_row(
-                "Fullscreen",
+                s.ctx_settings,
+                "S",
+                self.settings.open,
+                ACT_TOGGLE_SETTINGS,
+                t,
+            ))
+            .child(menu_row(
+                s.ctx_fullscreen,
                 "F11",
                 ctx.fullscreen,
                 ACT_TOGGLE_FULLSCREEN,

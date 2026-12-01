@@ -15,7 +15,11 @@ pub struct PixelProbe {
 
 impl ZViewApp {
     pub(super) fn viewport_rect(&self, ctx: &UiContext) -> Rect {
-        let drawer_w = if self.exif.open { 310.0 } else { 0.0 };
+        let drawer_w = if self.exif.open || self.settings.open {
+            310.0
+        } else {
+            0.0
+        };
         let strip_h = if self.filmstrip.open {
             FILMSTRIP_HEIGHT
         } else {

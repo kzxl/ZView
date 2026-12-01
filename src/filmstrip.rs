@@ -35,11 +35,19 @@ impl ThumbFitMode {
         }
     }
 
-    pub fn label(self) -> &'static str {
+    pub fn localized_label(self, s: &crate::i18n::Strings) -> &'static str {
         match self {
-            Self::Fill => "Thumb: Fill",
-            Self::Fit => "Thumb: Fit",
-            Self::Strip => "Thumb: Strip",
+            Self::Fill => s.thumb_fill,
+            Self::Fit => s.thumb_fit,
+            Self::Strip => s.thumb_strip,
+        }
+    }
+
+    pub fn index(self) -> usize {
+        match self {
+            Self::Fill => 0,
+            Self::Fit => 1,
+            Self::Strip => 2,
         }
     }
 
@@ -177,21 +185,22 @@ impl ZViewApp {
     pub(super) fn view_filmstrip(&self, ctx: &UiContext) -> Element {
         let t = &ctx.theme;
         let total_files = self.viewport.folder_files.len();
+        let s = self.tr();
         let matched = self.filmstrip.filtered_indices.len();
         let count_badge = if self.filmstrip.filter_input.value.trim().is_empty() {
-            format!("{total_files} images")
+            format!("{total_files} {}", s.images_suffix)
         } else {
-            format!("{matched}/{total_files} matched")
+            format!("{matched}/{total_files} {}", s.matched_suffix)
         };
         let sort_label = match self.filmstrip.sort_by {
-            SortBy::Name => "Sort: Name",
-            SortBy::DateModified => "Sort: Date",
-            SortBy::FileSize => "Sort: Size",
-            SortBy::Extension => "Sort: Ext",
+            SortBy::Name => s.sort_name,
+            SortBy::DateModified => s.sort_date,
+            SortBy::FileSize => s.sort_size,
+            SortBy::Extension => s.sort_ext,
         };
         let dir_label = match self.filmstrip.sort_dir {
-            SortDirection::Ascending => "Asc",
-            SortDirection::Descending => "Desc",
+            SortDirection::Ascending => s.sort_asc,
+            SortDirection::Descending => s.sort_desc,
         };
 
         let header = row()
@@ -203,18 +212,18 @@ impl ZViewApp {
             .child(
                 z_text_input_state(
                     &self.filmstrip.filter_input,
-                    "Filter filename (Ctrl+F)...",
+                    s.filter_placeholder,
                     ACT_FILTER_INPUT,
                     t,
                 )
                 .w(200.0),
             )
             .when(!self.filmstrip.filter_input.value.is_empty(), |r| {
-                r.child(z_button_ghost("Clear", ACT_FILTER_CLEAR, t))
+                r.child(z_button_ghost(s.clear, ACT_FILTER_CLEAR, t))
             })
             .child(z_badge(&count_badge, t.bg_input, t.text_primary))
             .child(z_button_ghost(
-                self.filmstrip.thumb_fit.label(),
+                self.filmstrip.thumb_fit.localized_label(s),
                 ACT_CYCLE_THUMB_FIT,
                 t,
             ))
@@ -223,7 +232,7 @@ impl ZViewApp {
             .child(spacer())
             .child(z_button_ghost("<", ACT_FILMSTRIP_PAGE_PREV, t))
             .child(z_button_ghost(">", ACT_FILMSTRIP_PAGE_NEXT, t))
-            .child(z_button_ghost("Close", ACT_TOGGLE_FILMSTRIP, t));
+            .child(z_button_ghost(s.close, ACT_TOGGLE_FILMSTRIP, t));
 
         let rail = self.view_filmstrip_rail(ctx);
 
@@ -238,6 +247,7 @@ impl ZViewApp {
 
     fn view_filmstrip_rail(&self, ctx: &UiContext) -> Element {
         let t = &ctx.theme;
+        let s = self.tr();
         if self.viewport.folder_files.is_empty() {
             return row()
                 .w_full()
@@ -245,11 +255,7 @@ impl ZViewApp {
                 .px(12.0)
                 .items_center()
                 .justify_center()
-                .child(
-                    text("Open an image to browse folder thumbnails")
-                        .font_size(12.0)
-                        .color(t.text_muted),
-                );
+                .child(text(s.filmstrip_empty).font_size(12.0).color(t.text_muted));
         }
 
         if self.filmstrip.filtered_indices.is_empty() {
@@ -262,11 +268,11 @@ impl ZViewApp {
                 .items_center()
                 .justify_center()
                 .child(
-                    text(format!("No matches for \"{query}\""))
+                    text(format!("{} \"{query}\"", s.no_matches_prefix))
                         .font_size(12.0)
                         .color(t.text_secondary),
                 )
-                .child(z_button_ghost("Clear Filter", ACT_FILTER_CLEAR, t));
+                .child(z_button_ghost(s.clear_filter, ACT_FILTER_CLEAR, t));
         }
 
         let total = self.filmstrip.filtered_indices.len();

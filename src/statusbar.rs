@@ -5,12 +5,13 @@ use zero_ui::{box_el, row, spacer, text, z_badge, Color, Element, UiContext};
 impl ZViewApp {
     pub(super) fn view_statusbar(&self, ctx: &UiContext) -> Element {
         let t = &ctx.theme;
+        let s = self.tr();
         let left = if let Some(ref loading) = self.viewport.loading_path {
             let name = loading
                 .file_name()
                 .and_then(|n| n.to_str())
                 .unwrap_or("image");
-            format!("Loading {name}...")
+            format!("{} {name}...", s.loading_prefix)
         } else if let Some(m) = &self.viewport.metadata {
             match self.viewport.load_source {
                 LoadSource::GpuCache => format!(
@@ -39,7 +40,7 @@ impl ZViewApp {
                 ),
             }
         } else {
-            "Ready — Drop any image file".to_string()
+            s.ready_prompt.to_string()
         };
 
         let ram = self.viewport.pipeline.stats();

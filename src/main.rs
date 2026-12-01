@@ -4,7 +4,9 @@ mod exif_drawer;
 mod filmstrip;
 mod forensics;
 mod gpu_cache;
+mod i18n;
 mod image_pipeline;
+mod settings_drawer;
 mod shell_menu;
 mod statusbar;
 mod thumbnail_engine;
@@ -14,6 +16,8 @@ mod viewport;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_i18n;
 
 use config::AppConfig;
 use context_menu::{
@@ -52,8 +56,10 @@ pub struct ZViewApp {
     pub initial_path: Option<PathBuf>,
     pub persist_config: bool,
     pub start_dark_theme: bool,
+    pub language: i18n::Language,
     pub viewport: viewport::ViewportState,
     pub exif: exif_drawer::ExifDrawerState,
+    pub settings: settings_drawer::SettingsDrawerState,
     pub filmstrip: filmstrip::FilmstripState,
     pub context_menu: context_menu::ContextMenuState,
 }
@@ -64,39 +70,20 @@ impl ZViewApp {
             initial_path,
             persist_config: false,
             start_dark_theme: true,
+            language: i18n::Language::default(),
             viewport: viewport::ViewportState::default(),
             exif: exif_drawer::ExifDrawerState::default(),
+            settings: settings_drawer::SettingsDrawerState::default(),
             filmstrip: filmstrip::FilmstripState::default(),
             context_menu: context_menu::ContextMenuState::default(),
         }
     }
 
-    pub fn from_config(initial_path: Option<PathBuf>, cfg: &AppConfig, persist: bool) -> Self {
-        let mut app = Self::new(initial_path);
-        app.persist_config = persist;
-        app.start_dark_theme = cfg.dark_theme;
-        app.exif.open = cfg.exif_open;
-        app.filmstrip.open = cfg.filmstrip_open;
-        app.filmstrip.thumb_fit = cfg.thumb_fit;
-        app.filmstrip.sort_by = cfg.sort_by;
-        app.filmstrip.sort_dir = cfg.sort_dir;
-        app.viewport.checkerboard = cfg.checkerboard;
-        app
+    pub(crate) fn tr(&self) -> &'static i18n::Strings {
+        i18n::strings(self.language)
     }
 
-    pub fn snapshot_config(&self, ctx: &UiContext) -> AppConfig {
-        AppConfig {
-            dark_theme: ctx.theme.is_dark,
-            exif_open: self.exif.open,
-            filmstrip_open: self.filmstrip.open,
-            thumb_fit: self.filmstrip.thumb_fit,
-            checkerboard: self.viewport.checkerboard,
-            sort_by: self.filmstrip.sort_by,
-            sort_dir: self.filmstrip.sort_dir,
-        }
-    }
-
-    fn save_config_if_enabled(&self, ctx: &UiContext) {
+    pub(crate) fn save_config_if_enabled(&self, ctx: &UiContext) {
         if self.persist_config {
             self.snapshot_config(ctx).save_to_disk();
         }
@@ -104,11 +91,17 @@ impl ZViewApp {
 
     fn handle_action(&mut self, action: u64, ctx: &mut UiContext) {
         self.context_menu.open = false;
+        if action != settings_drawer::ACT_TOGGLE_LANG_SELECT {
+            self.settings.lang_dropdown_open = false;
+        }
         if action != ACT_FILTER_INPUT && self.filmstrip.filter_input.focused {
             self.filmstrip.filter_input.set_focused(false);
         }
         if action >= ACT_FILMSTRIP_BASE {
             self.open_filtered_slot((action - ACT_FILMSTRIP_BASE) as usize, ctx);
+            return;
+        }
+        if self.handle_settings_action(action, ctx) {
             return;
         }
         match action {
@@ -136,6 +129,8 @@ impl ZViewApp {
             ACT_TOGGLE_EXIF => {
                 self.exif.open = !self.exif.open;
                 if self.exif.open {
+                    self.settings.open = false;
+                    self.settings.lang_dropdown_open = false;
                     self.ensure_histogram_computed();
                 }
                 self.save_config_if_enabled(ctx);
@@ -190,7 +185,9 @@ impl ZViewApp {
                 } else {
                     let _ = shell_menu::register(None);
                 }
-                self.context_menu.shell_registered = shell_menu::is_registered();
+                let reg = shell_menu::is_registered();
+                self.context_menu.shell_registered = reg;
+                self.settings.shell_registered = reg;
             }
             ACT_CYCLE_THUMB_FIT => {
                 self.filmstrip.thumb_fit = self.filmstrip.thumb_fit.cycle();
@@ -326,6 +323,7 @@ impl ZApplication for ZViewApp {
                 KeyCode::KeyA => self.handle_action(ACT_TOGGLE_CHECKERBOARD, ctx),
                 KeyCode::KeyB => self.handle_action(ACT_TOGGLE_FILMSTRIP, ctx),
                 KeyCode::KeyI => self.handle_action(ACT_TOGGLE_EXIF, ctx),
+                KeyCode::KeyS => self.handle_action(settings_drawer::ACT_TOGGLE_SETTINGS, ctx),
                 KeyCode::KeyT => self.handle_action(ACT_TOGGLE_THEME, ctx),
                 KeyCode::KeyR => self.handle_action(ACT_ROTATE_CW, ctx),
                 KeyCode::KeyL => self.handle_action(ACT_ROTATE_CCW, ctx),
@@ -338,6 +336,9 @@ impl ZApplication for ZViewApp {
                 KeyCode::Escape => {
                     if self.context_menu.open {
                         self.context_menu.open = false;
+                    } else if self.settings.open {
+                        self.settings.open = false;
+                        self.settings.lang_dropdown_open = false;
                     } else if ctx.fullscreen {
                         ctx.set_fullscreen(false);
                     } else if self.filmstrip.open {
@@ -369,7 +370,10 @@ impl ZApplication for ZViewApp {
                     .flex_1()
                     .w_full()
                     .child(self.view_viewport(ctx))
-                    .when(self.exif.open, |r| r.child(self.view_exif_drawer(ctx))),
+                    .when(self.exif.open, |r| r.child(self.view_exif_drawer(ctx)))
+                    .when(self.settings.open, |r| {
+                        r.child(self.view_settings_drawer(ctx))
+                    }),
             )
             .when(self.filmstrip.open, |c| c.child(self.view_filmstrip(ctx)))
             .child(self.view_statusbar(ctx))

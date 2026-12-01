@@ -410,7 +410,6 @@ fn context_menu_opens_clamps_and_closes_on_action() {
     app.update(AppEvent::Click(ACT_CLOSE_CONTEXT_MENU), &mut ctx);
     assert!(!app.context_menu.open);
 }
-
 #[test]
 fn config_roundtrip_preserves_all_preferences() {
     let cfg = AppConfig {
@@ -421,10 +420,10 @@ fn config_roundtrip_preserves_all_preferences() {
         checkerboard: false,
         sort_by: SortBy::DateModified,
         sort_dir: SortDirection::Descending,
+        language: i18n::Language::Vi,
     };
     assert_eq!(AppConfig::from_text(&cfg.to_text()), cfg);
 }
-
 #[test]
 fn shell_menu_builds_valid_hkcu_registry_entries() {
     let entries = shell_menu::build_registration_entries(Path::new(r"C:\Apps\zview.exe"));
@@ -432,7 +431,6 @@ fn shell_menu_builds_valid_hkcu_registry_entries() {
     assert!(entries.iter().all(|(k, _, _)| k.starts_with(r"HKCU\Software\Classes\")));
     assert!(entries.iter().any(|(k, _, v)| k.ends_with(r"\command") && v.contains("\"%1\"")));
 }
-
 #[test]
 fn checkerboard_and_fullscreen_toggle_state() {
     let mut app = ZViewApp::new(None);
