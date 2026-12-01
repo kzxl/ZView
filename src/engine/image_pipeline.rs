@@ -15,8 +15,8 @@ pub struct CacheStats {
     pub items: usize,
     pub capacity: usize,
     pub memory_bytes: usize,
+    #[cfg(test)]
     pub hits: u64,
-    pub misses: u64,
 }
 
 pub struct DecodeResponse {
@@ -68,8 +68,8 @@ pub struct ImagePipeline {
     dir_worker: DedicatedWorker<DirScanRequest>,
     resp_rx: ZeroReceiver<DecodeResponse>,
     dir_rx: ZeroReceiver<DirScanResponse>,
+    #[cfg(test)]
     hits: u64,
-    misses: u64,
 }
 
 impl Default for ImagePipeline {
@@ -184,8 +184,8 @@ impl ImagePipeline {
             dir_worker,
             resp_rx,
             dir_rx,
+            #[cfg(test)]
             hits: 0,
-            misses: 0,
         }
     }
 
@@ -199,7 +199,10 @@ impl ImagePipeline {
 
     pub fn try_get_cached(&mut self, path: &Path) -> Option<Arc<DecodedImage>> {
         let hit = self.cache.get(path)?;
-        self.hits += 1;
+        #[cfg(test)]
+        {
+            self.hits += 1;
+        }
         self.gate.advance();
         Some(hit)
     }
@@ -209,7 +212,6 @@ impl ImagePipeline {
     }
 
     pub fn request_decode(&mut self, path: PathBuf, include_histogram: bool) -> u64 {
-        self.misses += 1;
         let generation = self.gate.advance();
         let _ = self.decode_worker.send_latest(DecodeRequest {
             generation,
@@ -306,8 +308,8 @@ impl ImagePipeline {
             items: self.cache.len(),
             capacity: self.capacity,
             memory_bytes: self.cache.memory_usage_bytes(),
+            #[cfg(test)]
             hits: self.hits,
-            misses: self.misses,
         }
     }
 }

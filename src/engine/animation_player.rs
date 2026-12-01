@@ -113,10 +113,6 @@ impl AnimationPlayer {
         self.playing = false;
     }
 
-    pub fn is_animated(&self) -> bool {
-        self.frames.len() > 1
-    }
-
     pub fn frame_info(&self) -> Option<(usize, usize, bool)> {
         if self.frames.len() <= 1 {
             None

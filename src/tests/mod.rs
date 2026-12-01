@@ -1,7 +1,15 @@
-use super::*;
-use crate::gpu_cache::LoadSource;
-use std::path::Path;
+mod arch;
+mod i18n;
+mod media;
+mod pro;
+
+use crate::app::command::{AppCommand, FILMSTRIP_SLOT_BASE};
+use crate::app::state::{RightDrawer, ThumbFitMode};
+use crate::app::ZViewApp;
+use crate::engine::gpu_cache::LoadSource;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use zero_ui::{run_headless_smoke_test, AppEvent, UiContext, ZApplication, ZTheme};
 
 struct TempDirGuard(PathBuf);
 
@@ -35,7 +43,11 @@ fn write_quadrant_png(path: &Path) {
         for &b in tag.iter().chain(data.iter()) {
             crc ^= b as u32;
             for _ in 0..8 {
-                crc = if (crc & 1) != 0 { (crc >> 1) ^ 0xedb8_8320 } else { crc >> 1 };
+                crc = if (crc & 1) != 0 {
+                    (crc >> 1) ^ 0xedb8_8320
+                } else {
+                    crc >> 1
+                };
             }
         }
         out.extend_from_slice(&(!crc).to_be_bytes());
@@ -43,8 +55,7 @@ fn write_quadrant_png(path: &Path) {
     let ihdr = [0, 0, 0, 2, 0, 0, 0, 2, 8, 6, 0, 0, 0];
     push_chunk(&mut png, b"IHDR", &ihdr);
     let scanlines: [u8; 18] = [
-        0, 255, 0, 0, 255, 0, 255, 0, 255,
-        0, 0, 0, 255, 255, 255, 255, 255, 255,
+        0, 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 0, 255, 255, 255, 255, 255, 255,
     ];
     let mut zlib = vec![0x78, 0x01, 0x01];
     let len = scanlines.len() as u16;
@@ -69,7 +80,7 @@ fn headless_smoke_test_empty_state() {
     let (nodes, quads, texts, imgs) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
     assert!(nodes > 10 && quads > 3 && texts > 3);
     assert_eq!(imgs, 0);
-    assert!(app.viewport.image_handle.is_none());
+    assert!(app.viewport.image_handle().is_none());
 }
 
 #[test]
@@ -82,9 +93,9 @@ fn headless_smoke_test_loads_app_png() {
     app.on_init(&mut ctx);
     app.wait_for_pending_work(&mut ctx);
 
-    assert!(app.viewport.image_handle.is_some());
-    assert!(app.viewport.metadata.is_some());
-    assert!(app.viewport.histogram.is_some());
+    assert!(app.viewport.image_handle().is_some());
+    assert!(app.viewport.metadata().is_some());
+    assert!(app.viewport.histogram().is_some());
 
     let (nodes, quads, texts, imgs) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
     assert!(nodes > 10 && quads > 3 && texts > 3);
@@ -96,18 +107,18 @@ fn actions_update_viewport_and_drawers() {
     let mut app = ZViewApp::new(None);
     let mut ctx = UiContext::new(ZTheme::obsidian_dark());
 
-    app.update(AppEvent::Click(ACT_ZOOM_IN), &mut ctx);
+    app.update(AppEvent::Click(AppCommand::ZoomIn.to_id()), &mut ctx);
     assert!((app.viewport.zoom - 1.25).abs() < 1e-5);
-    app.update(AppEvent::Click(ACT_ZOOM_OUT), &mut ctx);
+    app.update(AppEvent::Click(AppCommand::ZoomOut.to_id()), &mut ctx);
     assert!((app.viewport.zoom - 1.0).abs() < 1e-5);
-    app.update(AppEvent::Click(ACT_ZOOM_FIT), &mut ctx);
+    app.update(AppEvent::Click(AppCommand::ZoomFit.to_id()), &mut ctx);
     assert_eq!(app.viewport.zoom, 1.0);
 
-    let was_open = app.exif.open;
-    app.update(AppEvent::Click(ACT_TOGGLE_EXIF), &mut ctx);
-    assert_eq!(app.exif.open, !was_open);
+    let was_exif = app.right_drawer == RightDrawer::Exif;
+    app.update(AppEvent::Click(AppCommand::ToggleExif.to_id()), &mut ctx);
+    assert_eq!(app.right_drawer == RightDrawer::Exif, !was_exif);
     let was_dark = ctx.theme.is_dark;
-    app.update(AppEvent::Click(ACT_TOGGLE_THEME), &mut ctx);
+    app.update(AppEvent::Click(AppCommand::ToggleTheme.to_id()), &mut ctx);
     assert_eq!(ctx.theme.is_dark, !was_dark);
 }
 
@@ -119,14 +130,14 @@ fn cache_hit_is_instant_without_background_decode() {
 
     app.open_path(&guard.0.join("01.png"), &mut ctx);
     app.wait_for_pending_work(&mut ctx);
-    assert_eq!(app.viewport.load_source, LoadSource::Decoded);
+    assert_eq!(app.viewport.ready().unwrap().load_source, LoadSource::Decoded);
 
     app.step_folder(1, &mut ctx);
     app.wait_for_pending_work(&mut ctx);
 
     app.step_folder(-1, &mut ctx);
-    assert!(app.viewport.loading_path.is_none());
-    assert_eq!(app.viewport.load_source, LoadSource::GpuCache);
+    assert!(app.viewport.pending_load.is_none());
+    assert_eq!(app.viewport.ready().unwrap().load_source, LoadSource::GpuCache);
     assert!(app.viewport.pipeline.stats().hits >= 1);
 }
 
@@ -145,7 +156,7 @@ fn prefetch_populates_adjacent_images_in_cache() {
     }
     assert!(app.viewport.pipeline.stats().items >= 3);
     app.step_folder(1, &mut ctx);
-    assert_eq!(app.viewport.load_source, LoadSource::RamCache);
+    assert_eq!(app.viewport.ready().unwrap().load_source, LoadSource::RamCache);
 }
 
 #[test]
@@ -161,7 +172,7 @@ fn stale_generation_response_is_ignored() {
     app.step_folder(1, &mut ctx);
     app.wait_for_pending_work(&mut ctx);
 
-    assert_eq!(app.viewport.metadata.as_ref().unwrap().file_name, "04.png");
+    assert_eq!(app.viewport.metadata().unwrap().file_name, "04.png");
 }
 
 #[test]
@@ -172,13 +183,13 @@ fn gpu_texture_cache_reuses_handle_without_reupload() {
 
     app.open_path(&guard.0.join("01.png"), &mut ctx);
     app.wait_for_pending_work(&mut ctx);
-    let first_handle = app.viewport.image_handle.expect("first handle");
+    let first_handle = app.viewport.image_handle().expect("first handle");
 
     app.step_folder(1, &mut ctx);
     app.wait_for_pending_work(&mut ctx);
     app.step_folder(-1, &mut ctx);
-    assert_eq!(app.viewport.image_handle, Some(first_handle));
-    assert_eq!(app.viewport.load_source, LoadSource::GpuCache);
+    assert_eq!(app.viewport.image_handle(), Some(first_handle));
+    assert_eq!(app.viewport.ready().unwrap().load_source, LoadSource::GpuCache);
 }
 
 #[test]
@@ -199,15 +210,15 @@ fn gpu_transform_rotate_flip_and_flags() {
     let mut app = ZViewApp::new(None);
     let mut ctx = UiContext::new(ZTheme::obsidian_dark());
 
-    app.update(AppEvent::Click(ACT_ROTATE_CW), &mut ctx);
+    app.update(AppEvent::Click(AppCommand::RotateCw.to_id()), &mut ctx);
     assert_eq!(app.viewport.transform.quarter_turns, 1);
     assert_eq!(app.viewport.transform.effective_size((800, 600)), (600, 800));
 
-    app.update(AppEvent::Click(ACT_ROTATE_CCW), &mut ctx);
+    app.update(AppEvent::Click(AppCommand::RotateCcw.to_id()), &mut ctx);
     assert_eq!(app.viewport.transform.quarter_turns, 0);
 
-    app.update(AppEvent::Click(ACT_FLIP_H), &mut ctx);
-    app.update(AppEvent::Click(ACT_FLIP_V), &mut ctx);
+    app.update(AppEvent::Click(AppCommand::FlipH.to_id()), &mut ctx);
+    app.update(AppEvent::Click(AppCommand::FlipV.to_id()), &mut ctx);
     app.viewport.zoom = 8.0;
     let eff = app.effective_transform();
     assert!(eff.nearest && eff.pixel_grid);
@@ -247,7 +258,7 @@ fn pixel_probe_samples_exact_rgb_through_rotation() {
 
     let mut app = ZViewApp::new(None);
     let mut ctx = UiContext::new(ZTheme::obsidian_dark());
-    app.exif.open = false;
+    app.right_drawer = RightDrawer::None;
     app.open_path(&path, &mut ctx);
     app.wait_for_pending_work(&mut ctx);
 
@@ -265,12 +276,12 @@ fn pixel_probe_samples_exact_rgb_through_rotation() {
     let p = app.viewport.pixel_probe.expect("probe tl");
     assert_eq!((p.x, p.y, p.r, p.g, p.b), (0, 0, 255, 0, 0));
 
-    app.update(AppEvent::Click(ACT_ROTATE_CW), &mut ctx);
+    app.update(AppEvent::Click(AppCommand::RotateCw.to_id()), &mut ctx);
     app.update_pixel_probe(tl_x, tl_y, &ctx);
     let p_rot = app.viewport.pixel_probe.expect("probe tl rotated");
     assert_eq!((p_rot.r, p_rot.g, p_rot.b), (0, 0, 255));
 
-    app.update(AppEvent::Click(ACT_FLIP_H), &mut ctx);
+    app.update(AppEvent::Click(AppCommand::FlipH.to_id()), &mut ctx);
     app.update_pixel_probe(tl_x, tl_y, &ctx);
     let p_flip = app.viewport.pixel_probe.expect("probe tl flipped");
     assert_eq!((p_flip.r, p_flip.g, p_flip.b), (255, 0, 0));
@@ -282,15 +293,15 @@ fn lazy_histogram_computes_on_drawer_open() {
         .join("assets")
         .join("app.png");
     let mut app = ZViewApp::new(Some(asset));
-    app.exif.open = false;
+    app.right_drawer = RightDrawer::None;
     let mut ctx = UiContext::new(ZTheme::obsidian_dark());
     app.on_init(&mut ctx);
     app.wait_for_pending_work(&mut ctx);
 
-    assert!(app.viewport.histogram.is_none());
-    app.update(AppEvent::Click(ACT_TOGGLE_EXIF), &mut ctx);
-    assert!(app.exif.open);
-    assert!(app.viewport.histogram.is_some());
+    assert!(app.viewport.histogram().is_none());
+    app.update(AppEvent::Click(AppCommand::ToggleExif.to_id()), &mut ctx);
+    assert_eq!(app.right_drawer, RightDrawer::Exif);
+    assert!(app.viewport.histogram().is_some());
 }
 
 #[test]
@@ -326,11 +337,10 @@ fn filmstrip_filter_narrows_and_clears_results() {
     app.update(AppEvent::TextInput("sunset".to_string()), &mut ctx);
     assert_eq!(app.filmstrip.filtered_indices, vec![0, 2]);
 
-    // Typing 'r' into focused filter must NOT trigger rotate hotkey.
     app.update(AppEvent::TextInput("r".to_string()), &mut ctx);
     assert_eq!(app.viewport.transform.quarter_turns, 0);
 
-    app.update(AppEvent::Click(ACT_FILTER_CLEAR), &mut ctx);
+    app.update(AppEvent::Click(AppCommand::ClearFilter.to_id()), &mut ctx);
     assert_eq!(app.filmstrip.filtered_indices.len(), 4);
 }
 
@@ -361,10 +371,10 @@ fn filmstrip_tile_click_opens_selected_image() {
     app.open_path(&guard.0.join("01.png"), &mut ctx);
     app.wait_for_pending_work(&mut ctx);
 
-    app.update(AppEvent::Click(ACT_FILMSTRIP_BASE + 2), &mut ctx);
+    app.update(AppEvent::Click(FILMSTRIP_SLOT_BASE + 2), &mut ctx);
     app.wait_for_pending_work(&mut ctx);
     assert_eq!(app.viewport.folder_index, 2);
-    assert_eq!(app.viewport.metadata.as_ref().unwrap().file_name, "03.png");
+    assert_eq!(app.viewport.metadata().unwrap().file_name, "03.png");
 }
 
 #[test]
@@ -375,13 +385,21 @@ fn filmstrip_thumb_fit_modes_cycle_and_render() {
     app.filmstrip.open = true;
     app.open_path(&guard.0.join("01.png"), &mut ctx);
     app.wait_for_pending_work(&mut ctx);
-    app.filmstrip.thumbs.wait_for_idle(Duration::from_secs(5), &mut ctx);
+    app.filmstrip
+        .thumbs
+        .wait_for_idle(Duration::from_secs(5), &mut ctx);
 
-    assert_eq!(app.filmstrip.thumb_fit, filmstrip::ThumbFitMode::Fill);
-    app.update(AppEvent::Click(ACT_CYCLE_THUMB_FIT), &mut ctx);
-    assert_eq!(app.filmstrip.thumb_fit, filmstrip::ThumbFitMode::Fit);
-    app.update(AppEvent::Click(ACT_CYCLE_THUMB_FIT), &mut ctx);
-    assert_eq!(app.filmstrip.thumb_fit, filmstrip::ThumbFitMode::Strip);
+    assert_eq!(app.filmstrip.thumb_fit, ThumbFitMode::Fill);
+    app.update(
+        AppEvent::Click(AppCommand::CycleThumbFit.to_id()),
+        &mut ctx,
+    );
+    assert_eq!(app.filmstrip.thumb_fit, ThumbFitMode::Fit);
+    app.update(
+        AppEvent::Click(AppCommand::CycleThumbFit.to_id()),
+        &mut ctx,
+    );
+    assert_eq!(app.filmstrip.thumb_fit, ThumbFitMode::Strip);
     let (nodes, _, _, imgs) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
     assert!(nodes > 20 && imgs >= 3);
 
@@ -393,57 +411,4 @@ fn filmstrip_thumb_fit_modes_cycle_and_render() {
         (0.0, 0.0),
     );
     assert!((tight.h - 44.0).abs() < 0.01);
-}
-
-#[test]
-fn context_menu_opens_clamps_and_closes_on_action() {
-    let mut app = ZViewApp::new(None);
-    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
-    let ev = AppEvent::RightClick { action: None, x: 1275.0, y: 795.0 };
-    app.update(ev, &mut ctx);
-    assert!(app.context_menu.open);
-    assert!(app.context_menu.x <= 1280.0 - 228.0);
-    assert!(app.context_menu.y <= 800.0 - 410.0);
-
-    let (nodes, _, _, _) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
-    assert!(nodes > 30);
-    app.update(AppEvent::Click(ACT_CLOSE_CONTEXT_MENU), &mut ctx);
-    assert!(!app.context_menu.open);
-}
-#[test]
-fn config_roundtrip_preserves_all_preferences() {
-    let cfg = AppConfig {
-        dark_theme: false,
-        exif_open: false,
-        filmstrip_open: true,
-        thumb_fit: filmstrip::ThumbFitMode::Strip,
-        checkerboard: false,
-        sort_by: SortBy::DateModified,
-        sort_dir: SortDirection::Descending,
-        language: i18n::Language::Vi,
-        auto_reload: false,
-        slideshow_secs: 5,
-    };
-    assert_eq!(AppConfig::from_text(&cfg.to_text()), cfg);
-}
-#[test]
-fn shell_menu_builds_valid_hkcu_registry_entries() {
-    let entries = shell_menu::build_registration_entries(Path::new(r"C:\Apps\zview.exe"));
-    assert_eq!(entries.len(), 9);
-    assert!(entries.iter().all(|(k, _, _)| k.starts_with(r"HKCU\Software\Classes\")));
-    assert!(entries.iter().any(|(k, _, v)| k.ends_with(r"\command") && v.contains("\"%1\"")));
-}
-#[test]
-fn checkerboard_and_fullscreen_toggle_state() {
-    let mut app = ZViewApp::new(None);
-    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
-    assert!(app.viewport.checkerboard);
-    assert_ne!(app.effective_transform().to_shader_flags() & 128, 0);
-    app.update(AppEvent::Click(ACT_TOGGLE_CHECKERBOARD), &mut ctx);
-    assert!(!app.viewport.checkerboard);
-    assert_eq!(app.effective_transform().to_shader_flags() & 128, 0);
-    app.update(AppEvent::Click(ACT_TOGGLE_FULLSCREEN), &mut ctx);
-    assert!(ctx.fullscreen);
-    app.update(AppEvent::KeyPress(KeyCode::Escape), &mut ctx);
-    assert!(!ctx.fullscreen);
 }

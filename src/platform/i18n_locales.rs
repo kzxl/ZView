@@ -1,4 +1,4 @@
-use crate::i18n::Strings;
+use super::i18n::Strings;
 
 pub(super) const STRINGS_VI: Strings = Strings {
     app_idle_title: "ZView — Trình xem ảnh GPU Rust",
@@ -40,7 +40,6 @@ pub(super) const STRINGS_VI: Strings = Strings {
     shutter: "Tốc độ",
     exif_empty: "Chưa mở ảnh. Hãy mở một tệp để xem EXIF & biểu đồ.",
     filter_placeholder: "Lọc tên tệp (Ctrl+F)...",
-    clear: "Xóa",
     clear_filter: "Xóa bộ lọc",
     images_suffix: "ảnh",
     matched_suffix: "khớp",
@@ -181,7 +180,6 @@ pub(super) const STRINGS_JA: Strings = Strings {
     shutter: "シャッター",
     exif_empty: "画像がありません。EXIFとヒストグラムを見るにはファイルを開いてください。",
     filter_placeholder: "ファイル名で検索 (Ctrl+F)...",
-    clear: "クリア",
     clear_filter: "解除",
     images_suffix: "枚",
     matched_suffix: "一致",

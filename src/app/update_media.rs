@@ -1,92 +1,43 @@
-use crate::animation_player::AnimationPlayer;
-use crate::file_watcher::FileWatcher;
-use crate::forensics::PixelProbe;
-use crate::gpu_cache::{GpuTextureCache, LoadSource};
-use crate::image_pipeline::{
-    normalize_path_key, DecodeResponse, DirScanResponse, ImagePipeline,
-};
-use crate::{ZViewApp, ACT_OPEN_FILE};
+use super::state::{LoadedImage, RightDrawer, ViewportContent};
+use super::ZViewApp;
+use crate::engine::gpu_cache::LoadSource;
+use crate::engine::image_pipeline::{normalize_path_key, DecodeResponse, DirScanResponse};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use zero_image::{DecodedImage, HistogramData, ImageMetadata};
-use zero_ui::{
-    box_el, image_el, row, z_error_state, z_skeleton_rows, CardStyle, Element, ImageHandle,
-    ImageTransform, StatusTone, UiContext, ZButton, ZCard, ZIcon,
-};
-
-pub struct ViewportState {
-    pub image_handle: Option<ImageHandle>,
-    pub image_size: (u32, u32),
-    pub current_path: Option<PathBuf>,
-    pub current_decoded: Option<Arc<DecodedImage>>,
-    pub metadata: Option<ImageMetadata>,
-    pub histogram: Option<HistogramData>,
-    pub error_msg: Option<String>,
-    pub loading_path: Option<PathBuf>,
-    pub active_generation: u64,
-    pub active_dir_gen: u64,
-    pub dir_scan_pending: bool,
-    pub current_dir: Option<PathBuf>,
-    pub load_source: LoadSource,
-    pub last_load_ms: f64,
-    pub zoom: f32,
-    pub pan: (f32, f32),
-    pub transform: ImageTransform,
-    pub checkerboard: bool,
-    pub grid_override: Option<bool>,
-    pub pixel_probe: Option<PixelProbe>,
-    pub folder_files: Vec<PathBuf>,
-    pub folder_index: usize,
-    pub pipeline: ImagePipeline,
-    pub gpu_cache: GpuTextureCache,
-    pub auto_reload: bool,
-    pub preserve_view_on_reload: bool,
-    pub ephemeral_handle: Option<ImageHandle>,
-    pub status_notice: Option<(String, StatusTone, Instant)>,
-    pub watcher: FileWatcher,
-    pub animation: AnimationPlayer,
-}
-
-impl Default for ViewportState {
-    fn default() -> Self {
-        Self {
-            image_handle: None,
-            image_size: (0, 0),
-            current_path: None,
-            current_decoded: None,
-            metadata: None,
-            histogram: None,
-            error_msg: None,
-            loading_path: None,
-            active_generation: 0,
-            active_dir_gen: 0,
-            dir_scan_pending: false,
-            current_dir: None,
-            load_source: LoadSource::Decoded,
-            last_load_ms: 0.0,
-            zoom: 1.0,
-            pan: (0.0, 0.0),
-            transform: ImageTransform::default(),
-            checkerboard: true,
-            grid_override: None,
-            pixel_probe: None,
-            folder_files: Vec::new(),
-            folder_index: 0,
-            pipeline: ImagePipeline::default(),
-            gpu_cache: GpuTextureCache::default(),
-            auto_reload: true,
-            preserve_view_on_reload: false,
-            ephemeral_handle: None,
-            status_notice: None,
-            watcher: FileWatcher::default(),
-            animation: AnimationPlayer::default(),
-        }
-    }
-}
+use zero_image::{compute_histogram_bgra, DecodedImage};
+use zero_ui::{ImageHandle, StatusTone, UiContext};
 
 impl ZViewApp {
-    pub(super) fn open_path(&mut self, path: &Path, ctx: &mut UiContext) {
+    pub(crate) fn set_notice_tone(
+        &mut self,
+        msg: impl Into<String>,
+        tone: StatusTone,
+        ctx: &mut UiContext,
+    ) {
+        self.viewport.status_notice = Some((
+            msg.into(),
+            tone,
+            Instant::now() + Duration::from_secs(3),
+        ));
+        ctx.request_redraw_after(Duration::from_millis(3050));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn active_notice(&self) -> Option<&str> {
+        self.active_notice_with_tone().map(|(msg, _)| msg)
+    }
+
+    pub(crate) fn active_notice_with_tone(&self) -> Option<(&str, StatusTone)> {
+        let (ref msg, tone, until) = self.viewport.status_notice.as_ref()?;
+        if Instant::now() <= *until {
+            Some((msg.as_str(), *tone))
+        } else {
+            None
+        }
+    }
+
+    pub fn open_path(&mut self, path: &Path, ctx: &mut UiContext) {
         let target = normalize_path_key(path);
         if target.is_dir() {
             self.viewport.current_dir = Some(target.clone());
@@ -160,22 +111,30 @@ impl ZViewApp {
                 elapsed_ms,
                 ctx,
             );
-            self.viewport.loading_path = None;
+            self.viewport.pending_load = None;
             self.viewport.active_generation = self.viewport.pipeline.current_generation();
             self.schedule_neighbor_prefetch();
             return;
         }
 
+        let include_hist = self.right_drawer == RightDrawer::Exif;
         let gen = self
             .viewport
             .pipeline
-            .request_decode(path.to_path_buf(), self.exif.open);
+            .request_decode(path.to_path_buf(), include_hist);
         self.viewport.active_generation = gen;
-        self.viewport.loading_path = Some(path.to_path_buf());
-        self.viewport.error_msg = None;
+        self.viewport.pending_load = Some(path.to_path_buf());
+        if self.viewport.ready().is_none() {
+            self.viewport.replace_content(
+                ViewportContent::Loading {
+                    path: path.to_path_buf(),
+                },
+                ctx,
+            );
+        }
     }
 
-    fn schedule_neighbor_prefetch(&self) {
+    pub(crate) fn schedule_neighbor_prefetch(&self) {
         let len = self.viewport.folder_files.len();
         if len <= 1 {
             return;
@@ -204,32 +163,34 @@ impl ZViewApp {
         handle: ImageHandle,
         size: (u32, u32),
         decoded: &Arc<DecodedImage>,
-        source: LoadSource,
+        load_source: LoadSource,
         load_ms: f64,
         ctx: &mut UiContext,
     ) {
-        if let Some(old) = self.viewport.ephemeral_handle.take() {
-            ctx.remove_image(old);
-        }
         let preserve = self.viewport.preserve_view_on_reload;
         self.viewport.preserve_view_on_reload = false;
-        self.viewport.image_size = size;
-        self.viewport.image_handle = Some(handle);
-        self.viewport.current_path = Some(path.clone());
-        self.viewport.current_decoded = Some(Arc::clone(decoded));
-        self.viewport.error_msg = None;
         if !preserve {
             self.viewport.zoom = 1.0;
             self.viewport.pan = (0.0, 0.0);
             self.viewport.transform.reset();
         }
         self.viewport.pixel_probe = None;
-        self.viewport.load_source = source;
-        self.viewport.last_load_ms = load_ms;
         ctx.set_title(format!("{} — ZView Rust", decoded.metadata.file_name));
-        self.viewport.metadata = Some(decoded.metadata.clone());
-        self.viewport.histogram = decoded.histogram.clone();
-        if self.exif.open {
+
+        let ready = LoadedImage {
+            handle,
+            size,
+            path: Some(path.clone()),
+            decoded: Arc::clone(decoded),
+            metadata: decoded.metadata.clone(),
+            histogram: decoded.histogram.clone(),
+            load_source,
+            load_ms,
+            ephemeral: false,
+        };
+        self.viewport
+            .replace_content(ViewportContent::Ready(Box::new(ready)), ctx);
+        if self.right_drawer == RightDrawer::Exif {
             self.ensure_histogram_computed();
         }
         self.viewport.watcher.watch(path.clone());
@@ -237,7 +198,7 @@ impl ZViewApp {
     }
 
     fn apply_decode_response(&mut self, resp: DecodeResponse, ctx: &mut UiContext) {
-        self.viewport.loading_path = None;
+        self.viewport.pending_load = None;
         match resp.result {
             Ok(decoded) => {
                 let (handle, size, vram_hit) =
@@ -263,14 +224,13 @@ impl ZViewApp {
                 self.schedule_neighbor_prefetch();
             }
             Err(err) => {
-                self.viewport.image_handle = None;
-                self.viewport.current_path = None;
-                self.viewport.current_decoded = None;
                 self.viewport.pixel_probe = None;
-                self.viewport.error_msg = Some(format!("{err} ({})", resp.path.display()));
-                self.viewport.metadata = None;
-                self.viewport.histogram = None;
-                self.viewport.load_source = LoadSource::Decoded;
+                self.viewport.replace_content(
+                    ViewportContent::Error {
+                        message: format!("{err} ({})", resp.path.display()),
+                    },
+                    ctx,
+                );
             }
         }
     }
@@ -298,19 +258,32 @@ impl ZViewApp {
         self.schedule_neighbor_prefetch();
     }
 
-    pub(super) fn poll_async_results(&mut self, ctx: &mut UiContext) {
+    pub(crate) fn poll_async_results(&mut self, ctx: &mut UiContext) {
         if let Some(resp) = self.viewport.pipeline.poll_latest() {
             self.apply_decode_response(resp, ctx);
         }
         if let Some(dir_resp) = self.viewport.pipeline.poll_dir_scan() {
             self.apply_dir_scan_response(dir_resp, ctx);
         }
-        self.poll_media_ticks(ctx);
+        if let Some(changed_path) = self.viewport.watcher.take_changed() {
+            if self.viewport.auto_reload && self.viewport.current_path() == Some(&changed_path) {
+                self.reload_current_preserving_view(ctx);
+            }
+        }
+        if let Some((handle, size)) = self.viewport.animation.poll_and_tick(ctx) {
+            if let Some(ready) = self.viewport.ready_mut() {
+                ready.handle = handle;
+                ready.size = size;
+            }
+        }
+        if self.pro.slideshow.poll_due(ctx) {
+            self.step_folder(1, ctx);
+        }
         self.filmstrip.thumbs.poll_uploads(ctx);
     }
 
-    pub(super) fn wait_for_pending_work(&mut self, ctx: &mut UiContext) {
-        if self.viewport.loading_path.is_some() {
+    pub fn wait_for_pending_work(&mut self, ctx: &mut UiContext) {
+        if self.viewport.pending_load.is_some() {
             if let Some(resp) = self
                 .viewport
                 .pipeline
@@ -318,7 +291,7 @@ impl ZViewApp {
             {
                 self.apply_decode_response(resp, ctx);
             }
-            self.viewport.loading_path = None;
+            self.viewport.pending_load = None;
         }
         if self.viewport.dir_scan_pending {
             if let Some(dir_resp) = self
@@ -333,89 +306,97 @@ impl ZViewApp {
         self.filmstrip.thumbs.poll_uploads(ctx);
     }
 
-    pub(super) fn view_viewport(&self, ctx: &UiContext) -> Element {
-        let t = &ctx.theme;
-        let s = self.tr();
-        if let Some(handle) = self.viewport.image_handle {
-            if self.pro.compare.active && self.pro.compare.slot_a.is_some() {
-                return self.view_compare_overlay(handle, ctx);
-            }
-            let show_loupe = self.pro.loupe_open && self.viewport.pixel_probe.is_some();
-            return box_el()
-                .flex_1()
-                .h_full()
-                .clip()
-                .bg(t.bg_primary)
-                .child(
-                    image_el(handle, self.viewport.image_size.0, self.viewport.image_size.1)
-                        .fill()
-                        .zoom_pan(
-                            self.viewport.zoom,
-                            self.viewport.pan.0,
-                            self.viewport.pan.1,
-                        )
-                        .image_transform(self.effective_transform()),
-                )
-                .when(show_loupe, |b| b.child(self.view_loupe_overlay(handle, ctx)));
+    pub fn ensure_histogram_computed(&mut self) {
+        let Some(ready) = self.viewport.ready_mut() else {
+            return;
+        };
+        if ready.histogram.is_some() {
+            return;
         }
+        let buf = &ready.decoded.buffer;
+        ready.histogram = Some(compute_histogram_bgra(
+            &buf.bgra_pixels,
+            buf.width,
+            buf.height,
+            buf.stride,
+            500_000,
+        ));
+    }
 
-        if let Some(ref loading) = self.viewport.loading_path {
-            let name = loading
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("image");
-            let title = format!("{} {name}...", s.decoding_prefix);
-            let card = ZCard::new(t)
-                .style(CardStyle::elevated(t))
-                .title(&title)
-                .subtitle(s.decoding_sub)
-                .child(z_skeleton_rows(2, t))
-                .build()
-                .w(380.0);
-            return box_el()
-                .flex_1()
-                .h_full()
-                .items_center()
-                .justify_center()
-                .child(card);
+    pub(crate) fn remove_path_from_folder(&mut self, path: &Path, ctx: &mut UiContext) {
+        self.viewport.pipeline.evict(path);
+        self.viewport.gpu_cache.remove(path, ctx);
+        self.filmstrip.thumbs.evict(path, ctx);
+
+        let pos = self.viewport.folder_files.iter().position(|p| p == path);
+        if let Some(i) = pos {
+            self.viewport.folder_files.remove(i);
         }
+        self.rebuild_filmstrip_filter(ctx);
 
-        if let Some(ref err) = self.viewport.error_msg {
-            return box_el()
-                .flex_1()
-                .h_full()
-                .items_center()
-                .justify_center()
-                .child(
-                    z_error_state(
-                        s.decode_error,
-                        err,
-                        Some((s.open_another, ACT_OPEN_FILE)),
-                        t,
-                    )
-                    .w(440.0),
-                );
+        if self.viewport.folder_files.is_empty() {
+            self.viewport.watcher.clear();
+            self.viewport.animation.clear(ctx);
+            self.viewport.pixel_probe = None;
+            self.viewport.pending_load = None;
+            self.viewport.replace_content(ViewportContent::Empty, ctx);
+            ctx.set_title(self.tr().app_idle_title.to_string());
+        } else {
+            let next = pos.unwrap_or(0).min(self.viewport.folder_files.len() - 1);
+            self.load_folder_index(next, ctx);
         }
+    }
 
-        let empty_card = ZCard::new(t)
-            .style(CardStyle::elevated(t))
-            .title(s.empty_title)
-            .subtitle(s.empty_subtitle)
-            .footer(
-                row().w_full().justify_center().child(
-                    ZButton::new(s.open_image, ACT_OPEN_FILE, t)
-                        .icon_left(ZIcon::Folder)
-                        .build(),
-                ),
-            )
-            .build()
-            .w(460.0);
+    pub(crate) fn rescan_current_folder(&mut self) {
+        if let Some(dir) = self.viewport.current_dir.clone() {
+            let target = self
+                .viewport
+                .current_path()
+                .map(Path::to_path_buf)
+                .unwrap_or_default();
+            self.viewport.dir_scan_pending = true;
+            self.filmstrip.thumbs.invalidate_pending();
+            self.viewport.active_dir_gen = self.viewport.pipeline.request_dir_scan(
+                dir,
+                target,
+                self.filmstrip.sort_by,
+                self.filmstrip.sort_dir,
+            );
+        }
+    }
 
-        box_el()
-            .flex_1()
-            .h_full()
-            .items_center()
-            .justify_center()
-            .child(empty_card)
+    pub fn step_folder(&mut self, delta: isize, ctx: &mut UiContext) {
+        let len = self.viewport.folder_files.len();
+        if len <= 1 {
+            return;
+        }
+        let next = ((self.viewport.folder_index as isize + delta).rem_euclid(len as isize)) as usize;
+        self.load_folder_index(next, ctx);
+    }
+
+    pub(crate) fn load_folder_index(&mut self, idx: usize, ctx: &mut UiContext) {
+        let Some(path) = self.viewport.folder_files.get(idx).cloned() else {
+            return;
+        };
+        self.viewport.folder_index = idx;
+        self.load_single_file(&path, ctx);
+        self.sync_filmstrip_to_active(ctx);
+    }
+
+    pub(crate) fn reload_current_preserving_view(&mut self, ctx: &mut UiContext) {
+        let Some(path) = self.viewport.current_path().map(Path::to_path_buf) else {
+            return;
+        };
+        self.viewport.pipeline.evict(&path);
+        self.viewport.gpu_cache.remove(&path, ctx);
+        self.filmstrip.thumbs.evict(&path, ctx);
+        self.viewport.preserve_view_on_reload = true;
+        let gen = self
+            .viewport
+            .pipeline
+            .request_decode(path.clone(), self.right_drawer == RightDrawer::Exif);
+        self.viewport.active_generation = gen;
+        self.viewport.pending_load = Some(path);
+        self.set_notice_tone(self.tr().notice_reloaded, StatusTone::Success, ctx);
     }
 }

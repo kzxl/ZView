@@ -1,4 +1,4 @@
-use crate::gpu_cache::GpuTextureCache;
+use super::gpu_cache::GpuTextureCache;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, RwLock};
@@ -77,6 +77,7 @@ impl ThumbnailEngine {
         self.gpu_thumbs.peek(path)
     }
 
+    #[cfg(test)]
     pub fn cached_count(&self) -> usize {
         self.gpu_thumbs.len()
     }

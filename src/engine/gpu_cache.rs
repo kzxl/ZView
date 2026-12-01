@@ -24,7 +24,6 @@ pub struct GpuTextureCache {
     max_items: usize,
     max_bytes: usize,
     current_bytes: usize,
-    hits: u64,
 }
 
 impl Default for GpuTextureCache {
@@ -40,7 +39,6 @@ impl GpuTextureCache {
             max_items: max_items.max(2),
             max_bytes: max_bytes.max(1024),
             current_bytes: 0,
-            hits: 0,
         }
     }
 
@@ -56,7 +54,6 @@ impl GpuTextureCache {
         let entry = self.entries.remove(pos);
         let result = (entry.handle, entry.size);
         self.entries.push(entry);
-        self.hits += 1;
         Some(result)
     }
 
@@ -103,10 +100,6 @@ impl GpuTextureCache {
 
     pub fn vram_bytes(&self) -> usize {
         self.current_bytes
-    }
-
-    pub fn hits(&self) -> u64 {
-        self.hits
     }
 
     pub fn remove(&mut self, path: &Path, ctx: &mut UiContext) -> bool {

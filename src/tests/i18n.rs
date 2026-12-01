@@ -1,10 +1,9 @@
-use super::*;
-use crate::i18n::Language;
-use crate::settings_drawer::{
-    ACT_SET_LANG_EN, ACT_SET_LANG_JA, ACT_SET_LANG_VI, ACT_SET_THEME_LIGHT, ACT_SET_THUMB_STRIP,
-    ACT_TOGGLE_LANG_SELECT, ACT_TOGGLE_SETTINGS,
-};
-use zero_ui::{run_headless_smoke_test, AppEvent, KeyCode, UiContext, ZTheme};
+use crate::app::command::AppCommand;
+use crate::app::state::{RightDrawer, ThumbFitMode};
+use crate::app::ZViewApp;
+use crate::platform::config::AppConfig;
+use crate::platform::i18n::Language;
+use zero_ui::{run_headless_smoke_test, AppEvent, KeyCode, UiContext, ZApplication, ZTheme};
 
 #[test]
 fn language_switch_updates_localized_strings_and_config() {
@@ -18,20 +17,35 @@ fn language_switch_updates_localized_strings_and_config() {
     assert_eq!(app.language, Language::En);
     assert_eq!(app.tr().settings_header, "SETTINGS");
 
-    app.update(AppEvent::Click(ACT_TOGGLE_LANG_SELECT), &mut ctx);
-    assert!(app.settings.lang_dropdown_open);
+    app.update(
+        AppEvent::Click(AppCommand::ToggleLangSelect.to_id()),
+        &mut ctx,
+    );
+    assert!(app.settings_ui.lang_dropdown_open);
 
-    app.update(AppEvent::Click(ACT_SET_LANG_VI), &mut ctx);
+    app.update(
+        AppEvent::Click(AppCommand::SetLanguage(Language::Vi).to_id()),
+        &mut ctx,
+    );
     assert_eq!(app.language, Language::Vi);
-    assert!(!app.settings.lang_dropdown_open);
+    assert!(!app.settings_ui.lang_dropdown_open);
     assert_eq!(app.tr().settings_header, "CÀI ĐẶT");
 
-    app.update(AppEvent::Click(ACT_SET_LANG_JA), &mut ctx);
+    app.update(
+        AppEvent::Click(AppCommand::SetLanguage(Language::Ja).to_id()),
+        &mut ctx,
+    );
     assert_eq!(app.language, Language::Ja);
     assert_eq!(app.tr().settings_header, "設定");
 
-    app.update(AppEvent::Click(ACT_SET_THEME_LIGHT), &mut ctx);
-    app.update(AppEvent::Click(ACT_SET_THUMB_STRIP), &mut ctx);
+    app.update(
+        AppEvent::Click(AppCommand::SetThemeDark(false).to_id()),
+        &mut ctx,
+    );
+    app.update(
+        AppEvent::Click(AppCommand::SetThumbFit(ThumbFitMode::Strip).to_id()),
+        &mut ctx,
+    );
     let snap = app.snapshot_config(&ctx);
     assert_eq!(snap.language, Language::Ja);
     assert!(!snap.dark_theme);
@@ -39,9 +53,12 @@ fn language_switch_updates_localized_strings_and_config() {
 
     let restored = ZViewApp::from_config(None, &snap, false);
     assert_eq!(restored.language, Language::Ja);
-    assert_eq!(restored.filmstrip.thumb_fit, filmstrip::ThumbFitMode::Strip);
+    assert_eq!(restored.filmstrip.thumb_fit, ThumbFitMode::Strip);
 
-    app.update(AppEvent::Click(ACT_SET_LANG_EN), &mut ctx);
+    app.update(
+        AppEvent::Click(AppCommand::SetLanguage(Language::En).to_id()),
+        &mut ctx,
+    );
     assert_eq!(app.language, Language::En);
 }
 
@@ -49,26 +66,29 @@ fn language_switch_updates_localized_strings_and_config() {
 fn settings_drawer_opens_closes_and_mutually_excludes_exif() {
     let mut app = ZViewApp::new(None);
     let mut ctx = UiContext::new(ZTheme::obsidian_dark());
-    assert!(app.exif.open);
-    assert!(!app.settings.open);
+    assert_eq!(app.right_drawer, RightDrawer::Exif);
 
     app.update(AppEvent::KeyPress(KeyCode::KeyS), &mut ctx);
-    assert!(app.settings.open);
-    assert!(!app.exif.open);
+    assert_eq!(app.right_drawer, RightDrawer::Settings);
     assert!((app.viewport_rect(&ctx).w - (1280.0 - 310.0)).abs() < 0.01);
 
-    app.update(AppEvent::Click(ACT_TOGGLE_EXIF), &mut ctx);
-    assert!(app.exif.open);
-    assert!(!app.settings.open);
+    app.update(AppEvent::Click(AppCommand::ToggleExif.to_id()), &mut ctx);
+    assert_eq!(app.right_drawer, RightDrawer::Exif);
 
-    app.update(AppEvent::Click(ACT_TOGGLE_SETTINGS), &mut ctx);
-    app.update(AppEvent::Click(ACT_TOGGLE_LANG_SELECT), &mut ctx);
-    assert!(app.settings.open);
-    assert!(app.settings.lang_dropdown_open);
+    app.update(
+        AppEvent::Click(AppCommand::ToggleSettings.to_id()),
+        &mut ctx,
+    );
+    app.update(
+        AppEvent::Click(AppCommand::ToggleLangSelect.to_id()),
+        &mut ctx,
+    );
+    assert_eq!(app.right_drawer, RightDrawer::Settings);
+    assert!(app.settings_ui.lang_dropdown_open);
 
     app.update(AppEvent::KeyPress(KeyCode::Escape), &mut ctx);
-    assert!(!app.settings.open);
-    assert!(!app.settings.lang_dropdown_open);
+    assert_eq!(app.right_drawer, RightDrawer::None);
+    assert!(!app.settings_ui.lang_dropdown_open);
     assert!((app.viewport_rect(&ctx).w - 1280.0).abs() < 0.01);
 }
 
@@ -76,9 +96,8 @@ fn settings_drawer_opens_closes_and_mutually_excludes_exif() {
 fn settings_drawer_renders_cleanly_in_all_languages() {
     let mut app = ZViewApp::new(None);
     let ctx = UiContext::new(ZTheme::obsidian_dark());
-    app.exif.open = false;
-    app.settings.open = true;
-    app.settings.lang_dropdown_open = true;
+    app.right_drawer = RightDrawer::Settings;
+    app.settings_ui.lang_dropdown_open = true;
 
     for lang in [Language::En, Language::Vi, Language::Ja] {
         app.language = lang;

@@ -84,7 +84,6 @@ pub struct Strings {
     pub exif_empty: &'static str,
 
     pub filter_placeholder: &'static str,
-    pub clear: &'static str,
     pub clear_filter: &'static str,
     pub images_suffix: &'static str,
     pub matched_suffix: &'static str,
@@ -230,7 +229,6 @@ const STRINGS_EN: Strings = Strings {
     shutter: "Shutter",
     exif_empty: "No image loaded. Open a file to inspect EXIF & histogram.",
     filter_placeholder: "Filter filename (Ctrl+F)...",
-    clear: "Clear",
     clear_filter: "Clear Filter",
     images_suffix: "images",
     matched_suffix: "matched",
@@ -334,7 +332,7 @@ const STRINGS_EN: Strings = Strings {
 pub fn strings(lang: Language) -> &'static Strings {
     match lang {
         Language::En => &STRINGS_EN,
-        Language::Vi => &crate::i18n_locales::STRINGS_VI,
-        Language::Ja => &crate::i18n_locales::STRINGS_JA,
+        Language::Vi => &super::i18n_locales::STRINGS_VI,
+        Language::Ja => &super::i18n_locales::STRINGS_JA,
     }
 }

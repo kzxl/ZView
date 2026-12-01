@@ -1,9 +1,55 @@
-use crate::filmstrip::ThumbFitMode;
-use crate::i18n::Language;
-use crate::ZViewApp;
 use std::path::PathBuf;
 use zero_image::{SortBy, SortDirection};
-use zero_ui::UiContext;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ThumbFitMode {
+    #[default]
+    Fill,
+    Fit,
+    Strip,
+}
+
+impl ThumbFitMode {
+    pub fn cycle(self) -> Self {
+        match self {
+            Self::Fill => Self::Fit,
+            Self::Fit => Self::Strip,
+            Self::Strip => Self::Fill,
+        }
+    }
+
+    pub fn localized_label(self, s: &super::i18n::Strings) -> &'static str {
+        match self {
+            Self::Fill => s.thumb_fill,
+            Self::Fit => s.thumb_fit,
+            Self::Strip => s.thumb_strip,
+        }
+    }
+
+    pub fn index(self) -> usize {
+        match self {
+            Self::Fill => 0,
+            Self::Fit => 1,
+            Self::Strip => 2,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Fill => "fill",
+            Self::Fit => "fit",
+            Self::Strip => "strip",
+        }
+    }
+
+    pub fn from_str_lossy(s: &str) -> Self {
+        match s {
+            "fit" => Self::Fit,
+            "strip" => Self::Strip,
+            _ => Self::Fill,
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppConfig {
@@ -14,7 +60,7 @@ pub struct AppConfig {
     pub checkerboard: bool,
     pub sort_by: SortBy,
     pub sort_dir: SortDirection,
-    pub language: Language,
+    pub language: super::i18n::Language,
     pub auto_reload: bool,
     pub slideshow_secs: u32,
 }
@@ -29,7 +75,7 @@ impl Default for AppConfig {
             checkerboard: true,
             sort_by: SortBy::Name,
             sort_dir: SortDirection::Ascending,
-            language: Language::En,
+            language: super::i18n::Language::En,
             auto_reload: true,
             slideshow_secs: 3,
         }
@@ -96,7 +142,7 @@ impl AppConfig {
                         SortDirection::Ascending
                     };
                 }
-                "language" => cfg.language = Language::from_str_lossy(val),
+                "language" => cfg.language = super::i18n::Language::from_str_lossy(val),
                 "auto_reload" => cfg.auto_reload = parse_bool(val, cfg.auto_reload),
                 "slideshow_secs" => {
                     if let Ok(n) = val.parse::<u32>() {
@@ -151,38 +197,5 @@ fn parse_bool(val: &str, fallback: bool) -> bool {
         "true" | "1" => true,
         "false" | "0" => false,
         _ => fallback,
-    }
-}
-
-impl ZViewApp {
-    pub fn from_config(initial_path: Option<PathBuf>, cfg: &AppConfig, persist: bool) -> Self {
-        let mut app = Self::new(initial_path);
-        app.persist_config = persist;
-        app.start_dark_theme = cfg.dark_theme;
-        app.language = cfg.language;
-        app.exif.open = cfg.exif_open;
-        app.filmstrip.open = cfg.filmstrip_open;
-        app.filmstrip.thumb_fit = cfg.thumb_fit;
-        app.filmstrip.sort_by = cfg.sort_by;
-        app.filmstrip.sort_dir = cfg.sort_dir;
-        app.viewport.checkerboard = cfg.checkerboard;
-        app.viewport.auto_reload = cfg.auto_reload;
-        app.pro.slideshow_secs = cfg.slideshow_secs.clamp(1, 60);
-        app
-    }
-
-    pub fn snapshot_config(&self, ctx: &UiContext) -> AppConfig {
-        AppConfig {
-            dark_theme: ctx.theme.is_dark,
-            exif_open: self.exif.open,
-            filmstrip_open: self.filmstrip.open,
-            thumb_fit: self.filmstrip.thumb_fit,
-            checkerboard: self.viewport.checkerboard,
-            sort_by: self.filmstrip.sort_by,
-            sort_dir: self.filmstrip.sort_dir,
-            language: self.language,
-            auto_reload: self.viewport.auto_reload,
-            slideshow_secs: self.pro.slideshow_secs,
-        }
     }
 }
