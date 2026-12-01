@@ -5,6 +5,15 @@ use zero_image::{
     compute_histogram_bgra, DecodedImage, ImageMetadata, PixelBuffer,
 };
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZextExtensionInfo {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub ext_count: usize,
+    pub loaded: bool,
+}
+
 pub struct ZextCodecHost {
     registry: Mutex<ZextRegistry>,
 }
@@ -47,6 +56,21 @@ impl ZextCodecHost {
         guard.loaded_count()
     }
 
+    pub fn list_extensions(&self) -> Vec<ZextExtensionInfo> {
+        let guard = self.registry.lock().unwrap_or_else(|e| e.into_inner());
+        guard
+            .entries()
+            .values()
+            .map(|entry| ZextExtensionInfo {
+                id: entry.manifest.id.clone(),
+                name: entry.manifest.name.clone(),
+                version: entry.manifest.version.clone(),
+                ext_count: entry.manifest.extensions.len(),
+                loaded: guard.is_loaded(&entry.manifest.id),
+            })
+            .collect()
+    }
+
     pub fn decode_file_fallback(
         &self,
         path: &Path,
@@ -62,20 +86,23 @@ impl ZextCodecHost {
 
         let mut guard = self.registry.lock().unwrap_or_else(|e| e.into_inner());
         let host = ZextHostApi::empty();
-        let loaded = guard
-            .get_or_load_by_extension(ext, &host)
-            .ok_or_else(|| format!("Unsupported format `.{ext}` (no ZEXT codec installed)"))?
-            .map_err(|e| e.to_string())?;
-        let vt = loaded
-            .as_image_codec()
-            .ok_or_else(|| "ZEXT extension is not an ImageCodec".to_string())?;
+        let (plugin_name, vt_ptrs) = {
+            let loaded = guard
+                .get_or_load_by_extension(ext, &host)
+                .ok_or_else(|| format!("Unsupported format `.{ext}` (no ZEXT codec installed)"))?
+                .map_err(|e| e.to_string())?;
+            let vt = loaded
+                .as_image_codec()
+                .ok_or_else(|| "ZEXT extension is not an ImageCodec".to_string())?;
+            (loaded.manifest().name.clone(), vt)
+        };
 
         let mut out = ZextDecodedImage::default();
         let rc = unsafe {
-            (vt.decode_file)(ZextSlice::from_bytes(path_str.as_bytes()), 0, 0, &mut out)
+            (vt_ptrs.decode_file)(ZextSlice::from_bytes(path_str.as_bytes()), 0, 0, &mut out)
         };
         if rc != ZEXT_OK {
-            unsafe { (vt.free_decoded)(&mut out) };
+            unsafe { (vt_ptrs.free_decoded)(&mut out) };
             return Err(format!("ZEXT decode failed (code {rc})"));
         }
 
@@ -87,11 +114,12 @@ impl ZextCodecHost {
             out.buffer.stride,
             out.decode_latency_ms,
         );
-        unsafe { (vt.free_decoded)(&mut out) };
+        unsafe { (vt_ptrs.free_decoded)(&mut out) };
 
         let mut metadata = if !meta_bytes.is_empty() {
             serde_json::from_slice::<ImageMetadata>(&meta_bytes).unwrap_or_default()
         } else {
+            let file_bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
             ImageMetadata {
                 file_name: path
                     .file_name()
@@ -99,11 +127,15 @@ impl ZextCodecHost {
                     .unwrap_or("")
                     .to_string(),
                 file_path: path_str.to_string(),
+                file_size_bytes: file_bytes,
+                file_size_formatted: format_bytes_short(file_bytes),
                 pixel_width: width,
                 pixel_height: height,
+                aspect_ratio: format_aspect_ratio(width, height),
                 color_format: "Bgra32".to_string(),
                 bits_per_pixel: 32,
                 decode_latency_ms: latency_ms,
+                decode_engine_info: plugin_name.clone(),
                 ..Default::default()
             }
         };
@@ -181,4 +213,27 @@ fn copy_raw_slice(ptr: *const u8, len: usize) -> Vec<u8> {
     } else {
         unsafe { std::slice::from_raw_parts(ptr, len) }.to_vec()
     }
+}
+
+fn format_bytes_short(bytes: u64) -> String {
+    if bytes < 1024 {
+        format!("{bytes} B")
+    } else if bytes < 1024 * 1024 {
+        format!("{:.1} KB", bytes as f64 / 1024.0)
+    } else {
+        format!("{:.2} MB", bytes as f64 / (1024.0 * 1024.0))
+    }
+}
+
+fn format_aspect_ratio(w: u32, h: u32) -> String {
+    if w == 0 || h == 0 {
+        return "-".to_string();
+    }
+    let (mut a, mut b) = (w, h);
+    while b != 0 {
+        let r = a % b;
+        a = b;
+        b = r;
+    }
+    format!("{}:{}", w / a.max(1), h / a.max(1))
 }

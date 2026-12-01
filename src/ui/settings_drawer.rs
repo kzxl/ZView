@@ -3,7 +3,7 @@ use crate::app::state::{RightDrawer, ThumbFitMode};
 use crate::app::ZViewApp;
 use crate::platform::i18n::Language;
 use zero_ui::{
-    col, row, spacer, text, z_button_ghost, z_button_secondary, z_divider_h,
+    col, row, spacer, text, z_badge, z_button_ghost, z_button_secondary, z_divider_h,
     z_segmented_control, z_select, z_switch, Element, UiContext, ZTheme,
 };
 
@@ -28,11 +28,48 @@ pub fn view_settings_drawer(app: &ZViewApp, ctx: &UiContext) -> Element {
         _ => 1,
     };
 
+    let exts = app.viewport.pipeline.zext_host().list_extensions();
+    let mut ext_list = col().w_full().gap(4.0);
+    if exts.is_empty() {
+        ext_list = ext_list.child(text(s.ext_none).font_size(11.0).color(t.text_muted));
+    } else {
+        for ext in exts {
+            let (badge_txt, badge_fg) = if ext.loaded {
+                (s.ext_loaded, t.success)
+            } else {
+                (s.ext_idle, t.text_muted)
+            };
+            ext_list = ext_list.child(
+                row()
+                    .w_full()
+                    .p(6.0)
+                    .gap(6.0)
+                    .items_center()
+                    .rounded(t.radius_sm)
+                    .bg(t.bg_primary)
+                    .border(1.0, t.border_subtle)
+                    .child(
+                        col()
+                            .gap(2.0)
+                            .child(text(ext.name).font_size(11.5).color(t.text_primary))
+                            .child(
+                                text(format!("v{} · {} ext", ext.version, ext.ext_count))
+                                    .font_size(10.5)
+                                    .mono()
+                                    .color(t.text_muted),
+                            ),
+                    )
+                    .child(spacer())
+                    .child(z_badge(badge_txt, t.bg_input, badge_fg)),
+            );
+        }
+    }
+
     col()
         .w((app.drawer_width - 6.0).max(200.0))
         .h_full()
-        .p(16.0)
-        .gap(10.0)
+        .p(14.0)
+        .gap(7.0)
         .bg(t.bg_card)
         .border_left(1.0, t.border_default)
         .child(
@@ -56,7 +93,7 @@ pub fn view_settings_drawer(app: &ZViewApp, ctx: &UiContext) -> Element {
         .child(
             col()
                 .w_full()
-                .gap(6.0)
+                .gap(5.0)
                 .z_index(20)
                 .child(section_label(s.sec_language, t))
                 .child(
@@ -149,6 +186,9 @@ pub fn view_settings_drawer(app: &ZViewApp, ctx: &UiContext) -> Element {
             slide_idx,
             t,
         ))
+        .child(z_divider_h(t))
+        .child(section_label(s.sec_extensions, t))
+        .child(ext_list)
         .child(z_divider_h(t))
         .child(section_label(s.sec_system, t))
         .child(text(shell_status).font_size(11.5).color(t.text_secondary))

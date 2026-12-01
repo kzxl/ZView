@@ -109,9 +109,9 @@ impl ImagePipeline {
                 } else {
                     let decoded_res = match decode_file(&req.path, true, req.include_histogram) {
                         Ok(decoded) => Ok(decoded),
-                        Err(DecodeError::Unsupported(_)) => {
-                            decode_zext.decode_file_fallback(&req.path, req.include_histogram)
-                        }
+                        Err(
+                            DecodeError::Unsupported(_) | DecodeError::NeedsPlatformCodec(_),
+                        ) => decode_zext.decode_file_fallback(&req.path, req.include_histogram),
                         Err(e) => Err(e.to_string()),
                     };
                     match decoded_res {
@@ -154,9 +154,9 @@ impl ImagePipeline {
                     }
                     let decoded_opt = match decode_file(path, true, false) {
                         Ok(decoded) => Some(decoded),
-                        Err(DecodeError::Unsupported(_)) => {
-                            prefetch_zext.decode_file_fallback(path, false).ok()
-                        }
+                        Err(
+                            DecodeError::Unsupported(_) | DecodeError::NeedsPlatformCodec(_),
+                        ) => prefetch_zext.decode_file_fallback(path, false).ok(),
                         Err(_) => None,
                     };
                     if let Some(decoded) = decoded_opt {
@@ -220,6 +220,10 @@ impl ImagePipeline {
 
     pub fn zext_host_arc(&self) -> Arc<ZextCodecHost> {
         Arc::clone(&self.zext_host)
+    }
+
+    pub fn zext_host(&self) -> &ZextCodecHost {
+        &self.zext_host
     }
 
     pub fn try_get_cached(&mut self, path: &Path) -> Option<Arc<DecodedImage>> {

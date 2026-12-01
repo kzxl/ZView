@@ -21,13 +21,13 @@ Get-Process -Name zview -ErrorAction SilentlyContinue | Stop-Process -Force -Err
 Start-Sleep -Milliseconds 300
 
 if ($Mode -eq 'Modular') {
-    Write-Host ">>> Building ZView Core + ZEXT Pro Codec Extension ($Runtime)..." -ForegroundColor Cyan
+    Write-Host ">>> Building ZView Core + ZEXT Codec Extensions ($Runtime)..." -ForegroundColor Cyan
     cargo build --release --no-default-features --manifest-path (Join-Path $Root "Cargo.toml")
     if ($LASTEXITCODE -ne 0) { throw "cargo build Core failed with exit code $LASTEXITCODE" }
 
     $ZeroRustToml = Join-Path (Split-Path (Split-Path $Root -Parent) -Parent) "ZeroRust\Cargo.toml"
-    cargo build --release --manifest-path $ZeroRustToml -p zero-ext-codecs
-    if ($LASTEXITCODE -ne 0) { throw "cargo build zero-ext-codecs failed with exit code $LASTEXITCODE" }
+    cargo build --profile zext-release --manifest-path $ZeroRustToml -p zero-ext-codecs -p zero-ext-wic
+    if ($LASTEXITCODE -ne 0) { throw "cargo build ZEXT extensions failed with exit code $LASTEXITCODE" }
 } else {
     Write-Host ">>> Building ZView Full Static Release ($Runtime)..." -ForegroundColor Cyan
     cargo build --release --manifest-path (Join-Path $Root "Cargo.toml")
@@ -48,11 +48,16 @@ if (Test-Path $AssetsDir) {
 
 if ($Mode -eq 'Modular') {
     $ZeroRustRoot = Join-Path (Split-Path (Split-Path $Root -Parent) -Parent) "ZeroRust"
-    $PkgDir = Join-Path $OutApp "extensions\zext.codec.pro"
-    $BinDir = Join-Path $PkgDir "bin\$Runtime"
-    New-Item -ItemType Directory -Path $BinDir -Force | Out-Null
-    Copy-Item (Join-Path $ZeroRustRoot "crates\media\zero-ext-codecs\manifest.json") (Join-Path $PkgDir "manifest.json") -Force
-    Copy-Item (Join-Path $ZeroRustRoot "target\release\zext_codec_pro.dll") (Join-Path $BinDir "zext_codec_pro.dll") -Force
+    foreach ($ext in @(
+        @{ Crate = "zero-ext-codecs"; Id = "zext.codec.pro"; Dll = "zext_codec_pro.dll" },
+        @{ Crate = "zero-ext-wic"; Id = "zext.codec.wic"; Dll = "zext_codec_wic.dll" }
+    )) {
+        $PkgDir = Join-Path $OutApp ("extensions\" + $ext.Id)
+        $BinDir = Join-Path $PkgDir "bin\$Runtime"
+        New-Item -ItemType Directory -Path $BinDir -Force | Out-Null
+        Copy-Item (Join-Path $ZeroRustRoot ("crates\media\" + $ext.Crate + "\manifest.json")) (Join-Path $PkgDir "manifest.json") -Force
+        Copy-Item (Join-Path $ZeroRustRoot ("target\zext-release\" + $ext.Dll)) (Join-Path $BinDir $ext.Dll) -Force
+    }
 }
 
 if (!(Test-Path $OutRelease)) { New-Item -ItemType Directory -Path $OutRelease -Force | Out-Null }

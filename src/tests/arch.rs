@@ -223,4 +223,31 @@ fn zext_codec_host_discovers_lazily_and_handles_missing_plugin() {
         .decode_file_fallback(Path::new("vector.svg"), false)
         .expect_err("missing codec must fail cleanly");
     assert!(err.contains("Unsupported format"));
+    assert!(host.list_extensions().is_empty());
+
+    let ext_root = std::env::temp_dir().join(format!("zview_zext_list_{nanos}"));
+    let pkg_dir = ext_root.join("zext.codec.wic");
+    std::fs::create_dir_all(&pkg_dir).expect("mkdir");
+    std::fs::write(
+        pkg_dir.join("manifest.json"),
+        r#"{
+            "id": "zext.codec.wic",
+            "name": "Windows WIC Codec (HEIC/AVIF)",
+            "version": "0.1.0",
+            "abi": "1.0",
+            "runtime": "native",
+            "kind": "image_codec",
+            "extensions": [".heic", ".avif"],
+            "targets": { "windows-x86_64": "bin/win-x64/zext_codec_wic.dll" }
+        }"#,
+    )
+    .expect("write manifest");
+
+    let discovered = crate::engine::zext_host::ZextCodecHost::from_dir(&ext_root);
+    let list = discovered.list_extensions();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].id, "zext.codec.wic");
+    assert_eq!(list[0].ext_count, 2);
+    assert!(!list[0].loaded);
+    let _ = std::fs::remove_dir_all(&ext_root);
 }
