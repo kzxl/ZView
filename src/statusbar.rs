@@ -1,3 +1,4 @@
+use crate::viewport::LoadSource;
 use crate::ZViewApp;
 use zero_ui::{row, spacer, text, z_badge, Element, UiContext};
 
@@ -11,35 +12,46 @@ impl ZViewApp {
                 .unwrap_or("image");
             format!("Loading {name}...")
         } else if let Some(m) = &self.viewport.metadata {
-            if self.viewport.last_from_cache {
-                format!(
-                    "{} x {} ({})  ·  {}  ·  cache {:.2} ms",
+            match self.viewport.load_source {
+                LoadSource::GpuCache => format!(
+                    "{} x {} ({})  ·  {}  ·  gpu-cache {:.3} ms",
                     m.pixel_width,
                     m.pixel_height,
                     m.aspect_ratio,
                     m.file_size_formatted,
                     self.viewport.last_load_ms
-                )
-            } else {
-                format!(
+                ),
+                LoadSource::RamCache => format!(
+                    "{} x {} ({})  ·  {}  ·  ram-cache {:.2} ms",
+                    m.pixel_width,
+                    m.pixel_height,
+                    m.aspect_ratio,
+                    m.file_size_formatted,
+                    self.viewport.last_load_ms
+                ),
+                LoadSource::Decoded => format!(
                     "{} x {} ({})  ·  {}  ·  {:.2} ms",
                     m.pixel_width,
                     m.pixel_height,
                     m.aspect_ratio,
                     m.file_size_formatted,
                     m.decode_latency_ms
-                )
+                ),
             }
         } else {
             "Ready — Drop any image file".to_string()
         };
 
-        let stats = self.viewport.pipeline.stats();
+        let ram = self.viewport.pipeline.stats();
+        let gpu = &self.viewport.gpu_cache;
         let cache_info = format!(
-            "Cache: {}/{} ({:.1} MB)",
-            stats.items,
-            stats.capacity,
-            stats.memory_bytes as f64 / (1024.0 * 1024.0)
+            "RAM: {}/{} ({:.1} MB)  ·  GPU: {}/{} ({:.1} MB)",
+            ram.items,
+            ram.capacity,
+            ram.memory_bytes as f64 / (1024.0 * 1024.0),
+            gpu.len(),
+            gpu.capacity(),
+            gpu.vram_bytes() as f64 / (1024.0 * 1024.0)
         );
         let telemetry = format!(
             "{}  ·  Nodes: {} (Culled: {})  ·  {:.0} FPS",

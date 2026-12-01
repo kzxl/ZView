@@ -1,8 +1,11 @@
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use zero_concurrency::{channel, DedicatedWorker, GenerationGate, WorkerMode, ZeroReceiver};
-use zero_image::{decode_file, DecodedImage, ImageLruCache};
+use zero_image::{
+    decode_file, scan_directory_fast, DecodedImage, ImageLruCache, SortBy, SortDirection,
+};
+use zero_ui::UiWaker;
 
 pub const DEFAULT_CACHE_CAPACITY: usize = 16;
 pub const DEFAULT_CACHE_MAX_BYTES: usize = 512 * 1024 * 1024;
@@ -23,6 +26,12 @@ pub struct DecodeResponse {
     pub from_cache: bool,
 }
 
+pub struct DirScanResponse {
+    pub generation: u64,
+    pub target_file: PathBuf,
+    pub files: Vec<PathBuf>,
+}
+
 struct DecodeRequest {
     generation: u64,
     path: PathBuf,
@@ -33,13 +42,29 @@ struct PrefetchRequest {
     paths: Vec<PathBuf>,
 }
 
+struct DirScanRequest {
+    generation: u64,
+    dir: PathBuf,
+    target_file: PathBuf,
+}
+
+/// Normalizes path separators and dot components so cache keys match across CLI and directory scans.
+#[inline]
+pub fn normalize_path_key(path: &Path) -> PathBuf {
+    path.components().collect()
+}
+
 pub struct ImagePipeline {
     cache: Arc<ImageLruCache>,
     capacity: usize,
     gate: GenerationGate,
+    dir_gate: GenerationGate,
+    waker: Arc<OnceLock<UiWaker>>,
     decode_worker: DedicatedWorker<DecodeRequest>,
     prefetch_worker: DedicatedWorker<PrefetchRequest>,
+    dir_worker: DedicatedWorker<DirScanRequest>,
     resp_rx: ZeroReceiver<DecodeResponse>,
+    dir_rx: ZeroReceiver<DirScanResponse>,
     hits: u64,
     misses: u64,
 }
@@ -55,10 +80,14 @@ impl ImagePipeline {
         let capacity = capacity.max(2);
         let cache = Arc::new(ImageLruCache::new(capacity, max_memory_bytes));
         let gate = GenerationGate::new();
+        let dir_gate = GenerationGate::new();
+        let waker = Arc::new(OnceLock::<UiWaker>::new());
         let (resp_tx, resp_rx) = channel::<DecodeResponse>(64);
+        let (dir_tx, dir_rx) = channel::<DirScanResponse>(16);
 
         let decode_cache = Arc::clone(&cache);
         let decode_gate = gate.clone();
+        let decode_waker = Arc::clone(&waker);
         let decode_worker = DedicatedWorker::spawn(
             "zview-decode",
             64,
@@ -86,6 +115,9 @@ impl ImagePipeline {
                         result,
                         from_cache,
                     });
+                    if let Some(w) = decode_waker.get() {
+                        w.wake();
+                    }
                 }
             },
         );
@@ -106,16 +138,49 @@ impl ImagePipeline {
             },
         );
 
+        let scan_gate = dir_gate.clone();
+        let scan_waker = Arc::clone(&waker);
+        let dir_worker = DedicatedWorker::spawn(
+            "zview-dirscan",
+            8,
+            WorkerMode::LatestWins,
+            move |req: DirScanRequest| {
+                if !scan_gate.is_current(req.generation) {
+                    return;
+                }
+                let raw = scan_directory_fast(&req.dir, SortBy::Name, SortDirection::Ascending);
+                let files: Vec<PathBuf> = raw.into_iter().map(|p| normalize_path_key(&p)).collect();
+                if scan_gate.is_current(req.generation) {
+                    let _ = dir_tx.send(DirScanResponse {
+                        generation: req.generation,
+                        target_file: req.target_file,
+                        files,
+                    });
+                    if let Some(w) = scan_waker.get() {
+                        w.wake();
+                    }
+                }
+            },
+        );
+
         Self {
             cache,
             capacity,
             gate,
+            dir_gate,
+            waker,
             decode_worker,
             prefetch_worker,
+            dir_worker,
             resp_rx,
+            dir_rx,
             hits: 0,
             misses: 0,
         }
+    }
+
+    pub fn attach_waker(&self, waker: UiWaker) {
+        let _ = self.waker.set(waker);
     }
 
     pub fn try_get_cached(&mut self, path: &Path) -> Option<Arc<DecodedImage>> {
@@ -128,9 +193,7 @@ impl ImagePipeline {
     pub fn request_decode(&mut self, path: PathBuf) -> u64 {
         self.misses += 1;
         let generation = self.gate.advance();
-        let _ = self
-            .decode_worker
-            .send(DecodeRequest { generation, path });
+        let _ = self.decode_worker.send(DecodeRequest { generation, path });
         generation
     }
 
@@ -140,6 +203,16 @@ impl ImagePipeline {
                 .prefetch_worker
                 .send(PrefetchRequest { generation, paths });
         }
+    }
+
+    pub fn request_dir_scan(&self, dir: PathBuf, target_file: PathBuf) -> u64 {
+        let generation = self.dir_gate.advance();
+        let _ = self.dir_worker.send(DirScanRequest {
+            generation,
+            dir,
+            target_file,
+        });
+        generation
     }
 
     pub fn current_generation(&self) -> u64 {
@@ -157,6 +230,17 @@ impl ImagePipeline {
         latest
     }
 
+    pub fn poll_dir_scan(&self) -> Option<DirScanResponse> {
+        let active_gen = self.dir_gate.current();
+        let mut latest = None;
+        while let Ok(resp) = self.dir_rx.try_recv() {
+            if resp.generation == active_gen {
+                latest = Some(resp);
+            }
+        }
+        latest
+    }
+
     pub fn wait_for_generation(&self, generation: u64, timeout: Duration) -> Option<DecodeResponse> {
         let deadline = Instant::now() + timeout;
         loop {
@@ -165,6 +249,21 @@ impl ImagePipeline {
                 return None;
             }
             match self.resp_rx.recv_timeout(deadline - now) {
+                Ok(resp) if resp.generation == generation => return Some(resp),
+                Ok(_) => continue,
+                Err(_) => return None,
+            }
+        }
+    }
+
+    pub fn wait_for_dir_scan(&self, generation: u64, timeout: Duration) -> Option<DirScanResponse> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            let now = Instant::now();
+            if now >= deadline {
+                return None;
+            }
+            match self.dir_rx.recv_timeout(deadline - now) {
                 Ok(resp) if resp.generation == generation => return Some(resp),
                 Ok(_) => continue,
                 Err(_) => return None,

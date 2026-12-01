@@ -72,6 +72,7 @@ impl ZViewApp {
 
 impl ZApplication for ZViewApp {
     fn on_init(&mut self, ctx: &mut UiContext) {
+        self.viewport.pipeline.attach_waker(ctx.waker());
         if let Some(path) = self.initial_path.clone() {
             self.open_path(&path, ctx);
         }
@@ -102,7 +103,7 @@ impl ZApplication for ZViewApp {
                 KeyCode::Minus => self.handle_action(ACT_ZOOM_OUT, ctx),
                 _ => {}
             },
-            AppEvent::FrameRendered { .. } => self.poll_decode_results(ctx),
+            AppEvent::Wake | AppEvent::FrameRendered { .. } => self.poll_async_results(ctx),
             AppEvent::TextInput(_)
             | AppEvent::ImePreedit { .. }
             | AppEvent::ImeCommit(_) => {}
@@ -138,7 +139,7 @@ fn main() {
         let mut ctx = UiContext::new(ZTheme::obsidian_dark());
         if let Some(ref p) = path_arg {
             app.open_path(p, &mut ctx);
-            app.wait_for_pending_decode(&mut ctx);
+            app.wait_for_pending_work(&mut ctx);
         }
         app.exif.open = true;
         let (nodes, quads, texts, imgs) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
@@ -201,7 +202,7 @@ mod tests {
         let mut app = ZViewApp::new(Some(asset));
         let mut ctx = UiContext::new(ZTheme::obsidian_dark());
         app.on_init(&mut ctx);
-        app.wait_for_pending_decode(&mut ctx);
+        app.wait_for_pending_work(&mut ctx);
 
         assert!(app.viewport.image_handle.is_some());
         assert!(app.viewport.metadata.is_some());
@@ -269,20 +270,20 @@ mod tests {
         let mut ctx = UiContext::new(ZTheme::obsidian_dark());
 
         app.open_path(&guard.0.join("01.png"), &mut ctx);
-        app.wait_for_pending_decode(&mut ctx);
-        assert!(!app.viewport.last_from_cache);
+        app.wait_for_pending_work(&mut ctx);
+        assert_eq!(app.viewport.load_source, viewport::LoadSource::Decoded);
         let miss_ms = app.viewport.last_load_ms;
 
         app.step_folder(1, &mut ctx);
-        app.wait_for_pending_decode(&mut ctx);
+        app.wait_for_pending_work(&mut ctx);
 
         app.step_folder(-1, &mut ctx);
         assert!(app.viewport.loading_path.is_none());
-        assert!(app.viewport.last_from_cache);
+        assert_eq!(app.viewport.load_source, viewport::LoadSource::GpuCache);
         assert!(app.viewport.pipeline.stats().hits >= 1);
         assert!(app.viewport.image_handle.is_some());
         println!(
-            "cache benchmark: miss={miss_ms:.2} ms, hit={:.3} ms",
+            "cache benchmark: miss={miss_ms:.2} ms, gpu-cache-hit={:.3} ms",
             app.viewport.last_load_ms
         );
     }
@@ -294,7 +295,7 @@ mod tests {
         let mut ctx = UiContext::new(ZTheme::obsidian_dark());
 
         app.open_path(&guard.0.join("01.png"), &mut ctx);
-        app.wait_for_pending_decode(&mut ctx);
+        app.wait_for_pending_work(&mut ctx);
 
         let deadline = Instant::now() + Duration::from_secs(3);
         while Instant::now() < deadline && app.viewport.pipeline.stats().items < 3 {
@@ -308,7 +309,7 @@ mod tests {
 
         app.step_folder(1, &mut ctx);
         assert!(app.viewport.loading_path.is_none());
-        assert!(app.viewport.last_from_cache);
+        assert_eq!(app.viewport.load_source, viewport::LoadSource::RamCache);
     }
 
     #[test]
@@ -318,12 +319,49 @@ mod tests {
         let mut ctx = UiContext::new(ZTheme::obsidian_dark());
 
         app.open_path(&guard.0.join("01.png"), &mut ctx);
+        app.wait_for_pending_work(&mut ctx);
         app.step_folder(1, &mut ctx);
         app.step_folder(1, &mut ctx);
         app.step_folder(1, &mut ctx);
-        app.wait_for_pending_decode(&mut ctx);
+        app.wait_for_pending_work(&mut ctx);
 
         let meta = app.viewport.metadata.as_ref().expect("metadata loaded");
         assert_eq!(meta.file_name, "04.png");
+    }
+
+    #[test]
+    fn gpu_texture_cache_reuses_handle_without_reupload() {
+        let guard = create_temp_png_set("gpu_reuse", &["01.png", "02.png"]);
+        let mut app = ZViewApp::new(None);
+        let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+
+        app.open_path(&guard.0.join("01.png"), &mut ctx);
+        app.wait_for_pending_work(&mut ctx);
+        let first_handle = app.viewport.image_handle.expect("first handle");
+
+        app.step_folder(1, &mut ctx);
+        app.wait_for_pending_work(&mut ctx);
+        let second_handle = app.viewport.image_handle.expect("second handle");
+        assert_ne!(first_handle, second_handle);
+
+        app.step_folder(-1, &mut ctx);
+        assert_eq!(app.viewport.image_handle, Some(first_handle));
+        assert_eq!(app.viewport.load_source, viewport::LoadSource::GpuCache);
+        assert!(app.viewport.gpu_cache.hits() >= 1);
+    }
+
+    #[test]
+    fn first_frame_first_async_dir_scan_populates_folder() {
+        let guard = create_temp_png_set("dir_async", &["01.png", "02.png", "03.png", "04.png"]);
+        let mut app = ZViewApp::new(None);
+        let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+
+        app.open_path(&guard.0.join("01.png"), &mut ctx);
+        assert!(app.viewport.dir_scan_pending);
+
+        app.wait_for_pending_work(&mut ctx);
+        assert!(!app.viewport.dir_scan_pending);
+        assert_eq!(app.viewport.folder_files.len(), 4);
+        assert_eq!(app.viewport.folder_index, 0);
     }
 }
