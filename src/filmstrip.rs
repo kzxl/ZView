@@ -1,0 +1,268 @@
+use crate::thumbnail_engine::ThumbnailEngine;
+use crate::ZViewApp;
+use std::path::PathBuf;
+use zero_ui::{
+    box_el, col, image_el, row, spacer, text, z_badge, z_button_ghost, z_text_input_state,
+    Element, TextInputState, UiContext,
+};
+
+pub const FILMSTRIP_HEIGHT: f32 = 104.0;
+const TILE_SLOT_WIDTH: f32 = 88.0;
+
+pub const ACT_FILTER_INPUT: u64 = 16;
+pub const ACT_TOGGLE_FILMSTRIP: u64 = 17;
+pub const ACT_FILMSTRIP_PAGE_PREV: u64 = 18;
+pub const ACT_FILMSTRIP_PAGE_NEXT: u64 = 19;
+pub const ACT_FILTER_CLEAR: u64 = 20;
+pub const ACT_FILMSTRIP_BASE: u64 = 10_000;
+
+#[derive(Default)]
+pub struct FilmstripState {
+    pub open: bool,
+    pub filter_input: TextInputState,
+    pub filtered_indices: Vec<usize>,
+    pub scroll_offset: usize,
+    pub thumbs: ThumbnailEngine,
+}
+
+impl ZViewApp {
+    pub(super) fn visible_tile_count(&self, ctx: &UiContext) -> usize {
+        ((ctx.window_size.0 - 96.0) / TILE_SLOT_WIDTH)
+            .floor()
+            .clamp(3.0, 24.0) as usize
+    }
+
+    pub(super) fn rebuild_filmstrip_filter(&mut self, ctx: &UiContext) {
+        let query = self.filmstrip.filter_input.value.trim().to_ascii_lowercase();
+        self.filmstrip.filtered_indices.clear();
+
+        for (idx, path) in self.viewport.folder_files.iter().enumerate() {
+            if query.is_empty() {
+                self.filmstrip.filtered_indices.push(idx);
+            } else if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                if name.to_ascii_lowercase().contains(&query) {
+                    self.filmstrip.filtered_indices.push(idx);
+                }
+            }
+        }
+
+        self.sync_filmstrip_to_active(ctx);
+    }
+
+    pub(super) fn sync_filmstrip_to_active(&mut self, ctx: &UiContext) {
+        let total = self.filmstrip.filtered_indices.len();
+        if total == 0 {
+            self.filmstrip.scroll_offset = 0;
+            return;
+        }
+        let visible = self.visible_tile_count(ctx);
+        let max_offset = total.saturating_sub(visible);
+
+        if let Some(pos) = self
+            .filmstrip
+            .filtered_indices
+            .iter()
+            .position(|&idx| idx == self.viewport.folder_index)
+        {
+            if pos < self.filmstrip.scroll_offset {
+                self.filmstrip.scroll_offset = pos;
+            } else if pos >= self.filmstrip.scroll_offset + visible {
+                self.filmstrip.scroll_offset = (pos + 1).saturating_sub(visible);
+            }
+        }
+        self.filmstrip.scroll_offset = self.filmstrip.scroll_offset.min(max_offset);
+        self.request_visible_thumbs(ctx);
+    }
+
+    pub(super) fn scroll_filmstrip(&mut self, delta: isize, ctx: &UiContext) {
+        let total = self.filmstrip.filtered_indices.len();
+        if total == 0 {
+            return;
+        }
+        let visible = self.visible_tile_count(ctx);
+        let max_offset = total.saturating_sub(visible) as isize;
+        let step = (visible / 2).max(1) as isize;
+        let next = (self.filmstrip.scroll_offset as isize + delta * step).clamp(0, max_offset);
+        self.filmstrip.scroll_offset = next as usize;
+        self.request_visible_thumbs(ctx);
+    }
+
+    pub(super) fn request_visible_thumbs(&mut self, ctx: &UiContext) {
+        if !self.filmstrip.open || self.filmstrip.filtered_indices.is_empty() {
+            return;
+        }
+        let total = self.filmstrip.filtered_indices.len();
+        let visible = self.visible_tile_count(ctx);
+        let start = self.filmstrip.scroll_offset.min(total.saturating_sub(1));
+        let end = (start + visible).min(total);
+        let lookahead_start = start.saturating_sub(2);
+        let lookahead_end = (end + 2).min(total);
+
+        let mut paths: Vec<PathBuf> = Vec::with_capacity(lookahead_end - lookahead_start);
+        for &folder_idx in &self.filmstrip.filtered_indices[lookahead_start..lookahead_end] {
+            if let Some(p) = self.viewport.folder_files.get(folder_idx) {
+                paths.push(p.clone());
+            }
+        }
+        self.filmstrip.thumbs.request_visible(&paths);
+    }
+
+    pub(super) fn open_filtered_slot(&mut self, filtered_pos: usize, ctx: &mut UiContext) {
+        if let Some(&folder_idx) = self.filmstrip.filtered_indices.get(filtered_pos) {
+            self.load_folder_index(folder_idx, ctx);
+        }
+    }
+
+    pub(super) fn view_filmstrip(&self, ctx: &UiContext) -> Element {
+        let t = &ctx.theme;
+        let total_files = self.viewport.folder_files.len();
+        let matched = self.filmstrip.filtered_indices.len();
+        let count_badge = if self.filmstrip.filter_input.value.trim().is_empty() {
+            format!("{total_files} images")
+        } else {
+            format!("{matched}/{total_files} matched")
+        };
+        let thumb_badge = format!("Thumbs: {}", self.filmstrip.thumbs.cached_count());
+
+        let header = row()
+            .w_full()
+            .h(30.0)
+            .px(10.0)
+            .gap(8.0)
+            .items_center()
+            .child(
+                z_text_input_state(
+                    &self.filmstrip.filter_input,
+                    "Filter filename (Ctrl+F)...",
+                    ACT_FILTER_INPUT,
+                    t,
+                )
+                .w(220.0),
+            )
+            .when(!self.filmstrip.filter_input.value.is_empty(), |r| {
+                r.child(z_button_ghost("Clear", ACT_FILTER_CLEAR, t))
+            })
+            .child(z_badge(&count_badge, t.bg_input, t.text_primary))
+            .child(z_badge(&thumb_badge, t.bg_input, t.primary_accent))
+            .child(spacer())
+            .child(z_button_ghost("<", ACT_FILMSTRIP_PAGE_PREV, t))
+            .child(z_button_ghost(">", ACT_FILMSTRIP_PAGE_NEXT, t))
+            .child(z_button_ghost("Close", ACT_TOGGLE_FILMSTRIP, t));
+
+        let rail = self.view_filmstrip_rail(ctx);
+
+        col()
+            .w_full()
+            .h(FILMSTRIP_HEIGHT)
+            .bg(t.bg_card)
+            .border(1.0, t.border_subtle)
+            .child(header)
+            .child(rail)
+    }
+
+    fn view_filmstrip_rail(&self, ctx: &UiContext) -> Element {
+        let t = &ctx.theme;
+        if self.viewport.folder_files.is_empty() {
+            return row()
+                .w_full()
+                .h(72.0)
+                .px(12.0)
+                .items_center()
+                .justify_center()
+                .child(
+                    text("Open an image to browse folder thumbnails")
+                        .font_size(12.0)
+                        .color(t.text_muted),
+                );
+        }
+
+        if self.filmstrip.filtered_indices.is_empty() {
+            let query = self.filmstrip.filter_input.value.trim();
+            return row()
+                .w_full()
+                .h(72.0)
+                .px(12.0)
+                .gap(10.0)
+                .items_center()
+                .justify_center()
+                .child(
+                    text(format!("No matches for \"{query}\""))
+                        .font_size(12.0)
+                        .color(t.text_secondary),
+                )
+                .child(z_button_ghost("Clear Filter", ACT_FILTER_CLEAR, t));
+        }
+
+        let total = self.filmstrip.filtered_indices.len();
+        let visible = self.visible_tile_count(ctx);
+        let start = self.filmstrip.scroll_offset.min(total.saturating_sub(1));
+        let end = (start + visible).min(total);
+
+        let mut strip = row().w_full().h(72.0).px(10.0).gap(8.0).items_center();
+        for pos in start..end {
+            let folder_idx = self.filmstrip.filtered_indices[pos];
+            let path = &self.viewport.folder_files[folder_idx];
+            let is_active = folder_idx == self.viewport.folder_index;
+            let raw_name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("image");
+            let label = truncate_label(raw_name, 11);
+
+            let preview = if let Some((handle, (tw, th))) = self.filmstrip.thumbs.peek_handle(path)
+            {
+                box_el()
+                    .w(72.0)
+                    .h(44.0)
+                    .clip()
+                    .rounded(4.0)
+                    .bg(t.bg_primary)
+                    .child(image_el(handle, tw, th).fill())
+            } else {
+                box_el()
+                    .w(72.0)
+                    .h(44.0)
+                    .rounded(4.0)
+                    .bg(t.bg_input)
+                    .border(1.0, t.border_subtle)
+            };
+
+            let tile_bg = if is_active { t.bg_input } else { t.bg_card };
+            let (bw, bc) = if is_active {
+                (2.0, t.primary_accent)
+            } else {
+                (1.0, t.border_subtle)
+            };
+
+            let tile = col()
+                .w(80.0)
+                .h(66.0)
+                .p(3.0)
+                .gap(2.0)
+                .rounded(6.0)
+                .bg(tile_bg)
+                .border(bw, bc)
+                .items_center()
+                .on_click(ACT_FILMSTRIP_BASE + pos as u64)
+                .child(preview)
+                .child(text(label).font_size(10.0).mono().color(if is_active {
+                    t.primary_accent
+                } else {
+                    t.text_secondary
+                }));
+            strip = strip.child(tile);
+        }
+        strip
+    }
+}
+
+fn truncate_label(name: &str, max_chars: usize) -> String {
+    let count = name.chars().count();
+    if count <= max_chars {
+        return name.to_string();
+    }
+    let keep = max_chars.saturating_sub(2);
+    let mut out: String = name.chars().take(keep).collect();
+    out.push_str("..");
+    out
+}

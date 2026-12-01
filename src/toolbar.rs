@@ -1,3 +1,4 @@
+use crate::filmstrip::ACT_TOGGLE_FILMSTRIP;
 use crate::{
     ZViewApp, ACT_FLIP_H, ACT_FLIP_V, ACT_NEXT_IMG, ACT_OPEN_FILE, ACT_PREV_IMG, ACT_ROTATE_CW,
     ACT_TOGGLE_EXIF, ACT_TOGGLE_GRID, ACT_ZOOM_100, ACT_ZOOM_FIT, ACT_ZOOM_IN, ACT_ZOOM_OUT,
@@ -38,6 +39,12 @@ impl ZViewApp {
             .child(spacer())
             .child(z_badge(&zoom_str, t.bg_input, t.primary_accent))
             .child(z_divider_v(t))
+            .child(z_toggle_button(
+                "Filmstrip (B)",
+                self.filmstrip.open,
+                ACT_TOGGLE_FILMSTRIP,
+                t,
+            ))
             .child(z_toggle_button(
                 "EXIF & Scope (I)",
                 self.exif.open,

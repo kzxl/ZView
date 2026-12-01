@@ -4,16 +4,17 @@
 [![Architecture](https://img.shields.io/badge/Architecture-Universe%20v4.0-purple.svg)]()
 [![License](https://img.shields.io/badge/License-MIT-green.svg)]()
 
-**ZView** is a standalone, pure-Rust GPU-accelerated desktop image viewer and telemetry workstation built on ZeroUniverse's sovereign Rust stack (`zero-ui` + `zero-image`).
+**ZView** is a standalone, pure-Rust GPU-accelerated desktop image viewer and forensic telemetry workstation built on ZeroUniverse's sovereign Rust stack (`zero-ui` + `zero-image` + `zero-concurrency`).
 
 ---
 
 ## Architecture & Capabilities
 
-- **GPU Rendering (`zero-ui`)**: `winit` + `wgpu` SDF renderer + `taffy` layout + `cosmic-text` typography with Obsidian Dark and Clean Light themes, live UI inspector toggle (`F12 Inspector`), and frame telemetry status bar.
-- **Multi-Format Image Decoding (`zero-image`)**: Pure-Rust decoding across 36+ formats (PNG, JPEG, WebP, JXL, SVG, PSD, RAW/DNG, DDS, EXR, HDR, QOI, TIFF, GIF, BMP, ICO, TGA, PNM, etc.) with EXIF metadata parsing and luminance histogram analysis.
-- **Folder Navigation & Viewport Controls**: Natural filename sorting via `scan_directory`, smooth mouse-wheel zoom, drag-to-pan, fit-to-window (`1.0x`), `1:1` zoom (`2.0x`), drag-and-drop file loading, and CLI path launch.
-- **Metadata & Histogram Drawer**: Toggleable side panel displaying luminance histogram bars, average luma, shadow/highlight clipping percentages, decode latency, resolution, aspect ratio, and EXIF camera telemetry.
+- **GPU Rendering (`zero-ui`)**: `winit` + `wgpu` SDF renderer + `taffy` layout + `cosmic-text` typography with Obsidian Dark and Clean Light themes, event-driven `UiWaker` wakeups, zero-copy `Arc` GPU uploads, live UI inspector toggle (`F12`), and frame telemetry status bar.
+- **Multi-Format Image Decoding (`zero-image`)**: Pure-Rust decoding across 36+ formats (PNG, JPEG, WebP, JXL, SVG, PSD, RAW/DNG, DDS, EXR, HDR, QOI, TIFF, GIF, BMP, ICO, TGA, PNM, etc.) with EXIF metadata parsing and parallel row-stripe luminance histogram analysis.
+- **Dual-Tier Caching & Lock-Free Concurrency (`zero-concurrency`)**: First-Frame-First asynchronous decoding and fast directory scanning (`scan_directory_fast`) via `DedicatedWorker` (`LatestWins`) + `GenerationGate`, backed by a `zero-image` RAM `ImageLruCache` (parallel neighbor prefetch) and a VRAM `GpuTextureCache` for zero-upload flips.
+- **GPU Shader Transforms & Forensic Inspection**: Zero-cost WGSL rotation (`90° CW/CCW`), horizontal/vertical flip, automatic Nearest texel snapping (`>=400%`), sub-pixel grid overlay (`>=800%` or `G`), zoom-to-cursor, real `1:1` pixel scale (`1`), `O(1)` live RGB/Hex color probe, and lazy histogram computation.
+- **Virtualized Filmstrip & Parallel Thumbnail Engine**: Bottom filmstrip (`B`) with instant filename filter (`Ctrl+F` / `/`) and parallel 128px thumbnail decoding via `WorkStealingPool` + `zero_image::decode_thumbnail`.
 
 ---
 
@@ -23,12 +24,19 @@
 | :--- | :--- |
 | **`Right` / `Space`** | Next image in current folder |
 | **`Left` / `Backspace`** | Previous image in current folder |
-| **`MouseWheel`** | Zoom in / out |
+| **`MouseWheel`** | Zoom in / out anchored at cursor |
 | **`MouseDrag`** | Pan image inside viewport |
 | **`=` / `-`** | Zoom in / out |
-| **`F`** | Fit image and reset pan |
+| **`F` / `0`** | Fit image and reset pan |
+| **`1`** | Actual pixel size (`1:1`) |
+| **`R` / `L`** | Rotate 90° Clockwise / Counter-Clockwise (GPU) |
+| **`H` / `V`** | Flip Horizontally / Vertically (GPU) |
+| **`G`** | Toggle forensic sub-pixel grid |
+| **`B`** | Toggle virtualized bottom filmstrip |
+| **`Ctrl+F` / `/`** | Open filmstrip and focus filename filter |
 | **`I`** | Toggle EXIF & Histogram drawer |
 | **`T`** | Toggle Obsidian Dark / Clean Light theme |
+| **`Esc`** | Unfocus filter or close filmstrip |
 
 ---
 
@@ -36,19 +44,25 @@
 
 ```text
 ZView/
-├── .project-rule.md    # Project rules and architecture metadata
-├── Cargo.toml          # Rust package manifest (zero-ui + zero-image)
-├── publish.ps1         # Release build and ZIP packaging script
+├── .project-rule.md        # Project rules and architecture metadata
+├── Cargo.toml              # Rust package manifest (zero-ui + zero-image + zero-concurrency)
+├── publish.ps1             # Release build and ZIP packaging script
 ├── assets/
-│   ├── app.ico         # Application icon
-│   └── app.png         # Application icon PNG
+│   ├── app.ico             # Application icon
+│   └── app.png             # Application icon PNG
 └── src/
-    ├── main.rs         # ZViewApp state machine, event loop, CLI & unit tests
-    ├── titlebar.rs     # Top title bar with theme & inspector toggles
-    ├── toolbar.rs      # Action toolbar (open, folder step, zoom, drawer toggle)
-    ├── viewport.rs     # Image decoding, folder stepping, zoom/pan canvas
-    ├── exif_drawer.rs  # Luminance histogram and EXIF metadata side drawer
-    └── statusbar.rs    # Image summary and GPU node/FPS telemetry bar
+    ├── main.rs             # ZViewApp state machine, event loop, CLI entry point
+    ├── image_pipeline.rs   # Async decode, neighbor prefetch, and dir scan workers
+    ├── thumbnail_engine.rs # WorkStealingPool parallel 128px thumbnail generator
+    ├── gpu_cache.rs        # VRAM GpuTextureCache with LRU eviction
+    ├── forensics.rs        # Zoom-to-cursor, 1:1 scale, O(1) color probe, lazy histogram
+    ├── viewport.rs         # Viewport state, cache lookup, and image canvas rendering
+    ├── filmstrip.rs        # Virtualized bottom filmstrip carousel & filename filter
+    ├── titlebar.rs         # Top title bar with theme & inspector toggles
+    ├── toolbar.rs          # Action toolbar (navigation, zoom, GPU transforms, drawers)
+    ├── exif_drawer.rs      # Luminance histogram and EXIF metadata side drawer
+    ├── statusbar.rs        # Load telemetry, RGB/Hex probe, RAM/GPU cache & FPS bar
+    └── tests.rs            # Unit & integration test suite
 ```
 
 ---

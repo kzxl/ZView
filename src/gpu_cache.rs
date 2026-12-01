@@ -44,6 +44,13 @@ impl GpuTextureCache {
         }
     }
 
+    pub fn peek(&self, path: &Path) -> Option<(ImageHandle, (u32, u32))> {
+        self.entries
+            .iter()
+            .find(|e| e.path == path)
+            .map(|e| (e.handle, e.size))
+    }
+
     pub fn get(&mut self, path: &Path) -> Option<(ImageHandle, (u32, u32))> {
         let pos = self.entries.iter().position(|e| e.path == path)?;
         let entry = self.entries.remove(pos);
