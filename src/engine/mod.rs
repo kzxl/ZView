@@ -6,3 +6,4 @@ pub mod image_pipeline;
 pub mod rename_ops;
 pub mod slideshow;
 pub mod thumbnail_engine;
+pub mod zext_host;

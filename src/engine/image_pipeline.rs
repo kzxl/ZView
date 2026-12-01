@@ -1,9 +1,11 @@
+use super::zext_host::ZextCodecHost;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use zero_concurrency::{channel, DedicatedWorker, GenerationGate, WorkerMode, ZeroReceiver};
 use zero_image::{
-    decode_file, scan_directory_fast, DecodedImage, ImageLruCache, SortBy, SortDirection,
+    decode_file, scan_directory_fast, DecodeError, DecodedImage, ImageLruCache, SortBy,
+    SortDirection,
 };
 use zero_ui::UiWaker;
 
@@ -59,6 +61,7 @@ pub fn normalize_path_key(path: &Path) -> PathBuf {
 
 pub struct ImagePipeline {
     cache: Arc<ImageLruCache>,
+    zext_host: Arc<ZextCodecHost>,
     capacity: usize,
     gate: GenerationGate,
     dir_gate: GenerationGate,
@@ -82,6 +85,7 @@ impl ImagePipeline {
     pub fn new(capacity: usize, max_memory_bytes: usize) -> Self {
         let capacity = capacity.max(2);
         let cache = Arc::new(ImageLruCache::new(capacity, max_memory_bytes));
+        let zext_host = Arc::new(ZextCodecHost::discover_default());
         let gate = GenerationGate::new();
         let dir_gate = GenerationGate::new();
         let waker = Arc::new(OnceLock::<UiWaker>::new());
@@ -89,6 +93,7 @@ impl ImagePipeline {
         let (dir_tx, dir_rx) = channel::<DirScanResponse>(16);
 
         let decode_cache = Arc::clone(&cache);
+        let decode_zext = Arc::clone(&zext_host);
         let decode_gate = gate.clone();
         let decode_waker = Arc::clone(&waker);
         let decode_worker = DedicatedWorker::spawn(
@@ -102,13 +107,20 @@ impl ImagePipeline {
                 let (result, from_cache) = if let Some(cached) = decode_cache.get(&req.path) {
                     (Ok(cached), true)
                 } else {
-                    match decode_file(&req.path, true, req.include_histogram) {
+                    let decoded_res = match decode_file(&req.path, true, req.include_histogram) {
+                        Ok(decoded) => Ok(decoded),
+                        Err(DecodeError::Unsupported(_)) => {
+                            decode_zext.decode_file_fallback(&req.path, req.include_histogram)
+                        }
+                        Err(e) => Err(e.to_string()),
+                    };
+                    match decoded_res {
                         Ok(decoded) => {
                             let arc = Arc::new(decoded);
                             decode_cache.put(req.path.clone(), Arc::clone(&arc));
                             (Ok(arc), false)
                         }
-                        Err(e) => (Err(e.to_string()), false),
+                        Err(e) => (Err(e), false),
                     }
                 };
                 if decode_gate.is_current(req.generation) {
@@ -126,6 +138,7 @@ impl ImagePipeline {
         );
 
         let prefetch_cache = Arc::clone(&cache);
+        let prefetch_zext = Arc::clone(&zext_host);
         let prefetch_gate = gate.clone();
         let prefetch_worker = DedicatedWorker::spawn(
             "zview-prefetch",
@@ -139,7 +152,14 @@ impl ImagePipeline {
                     if prefetch_cache.get(path).is_some() {
                         continue;
                     }
-                    if let Ok(decoded) = decode_file(path, true, false) {
+                    let decoded_opt = match decode_file(path, true, false) {
+                        Ok(decoded) => Some(decoded),
+                        Err(DecodeError::Unsupported(_)) => {
+                            prefetch_zext.decode_file_fallback(path, false).ok()
+                        }
+                        Err(_) => None,
+                    };
+                    if let Some(decoded) = decoded_opt {
                         if prefetch_gate.is_current(req.generation) {
                             prefetch_cache.put(path.clone(), Arc::new(decoded));
                         }
@@ -175,6 +195,7 @@ impl ImagePipeline {
 
         Self {
             cache,
+            zext_host,
             capacity,
             gate,
             dir_gate,
@@ -195,6 +216,10 @@ impl ImagePipeline {
 
     pub fn cache_arc(&self) -> Arc<ImageLruCache> {
         Arc::clone(&self.cache)
+    }
+
+    pub fn zext_host_arc(&self) -> Arc<ZextCodecHost> {
+        Arc::clone(&self.zext_host)
     }
 
     pub fn try_get_cached(&mut self, path: &Path) -> Option<Arc<DecodedImage>> {

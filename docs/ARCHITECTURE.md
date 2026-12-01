@@ -70,7 +70,7 @@ Source code MUST be partitioned into four layers under `src/`:
 ### `A6` — Binary Size, Feature Gating & Distribution Packaging
 Synced with the upstream workspace standard in `ZeroRust/docs/DESKTOP_APP_ARCHITECTURE.md`:
 - **Static Single Binary Default**: Standalone desktop apps like `ZView` ship as a single static executable (`opt-level = "s"`, Fat LTO, `strip = true`, `panic = "abort"`) paired with `opt-level = 3` overrides on `zero-simd`, `zero-image`, and `fast_image_resize` hot paths (avoid pure Rust `dylib` for single-app delivery because losing cross-crate LTO increases total footprint; reserve `dylib` for multi-app `ZeroSuite` bundles or `ZEXT v1` C-ABI plugins via `zero-ext-abi` for heavy lazy-loaded codecs per `ZeroRust/docs/EXTENSION_STANDARD.md`).
-- **OS-Scoped Backends & Modular Codec Features**: `zero-ui-render` disables unused `wgpu` backends via OS-scoped features (`dx12` + `wgsl` on Windows, retaining Vulkan-first + DX12 fallback), while `ZView` exposes `formats-all` (default **10.06 MB** release binary) alongside slim Core mode via `--no-default-features` (`formats-core`, **6.48 MB** release binary, down from **16.14 MB** baseline).
+- **OS-Scoped Backends & Modular Codec Features**: `zero-ui-render` disables unused `wgpu` backends via OS-scoped features (`dx12` + `wgsl` on Windows, retaining Vulkan-first + DX12 fallback), while `ZView` exposes `formats-all` (default **10.06 MB** static release binary) alongside slim Modular Core (`--no-default-features`, **6.57 MB** release binary with `src/engine/zext_host.rs` wired in for lazy-loaded `zext_codec_pro.dll` plugins).
 
 ---
 

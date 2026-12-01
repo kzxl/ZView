@@ -1,4 +1,5 @@
 use super::gpu_cache::GpuTextureCache;
+use super::zext_host::ZextCodecHost;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, RwLock};
@@ -26,6 +27,7 @@ pub struct ThumbnailEngine {
     gate: GenerationGate,
     waker: Arc<OnceLock<UiWaker>>,
     ram_cache: Option<Arc<ImageLruCache>>,
+    zext_host: Option<Arc<ZextCodecHost>>,
     wanted: Arc<RwLock<HashSet<PathBuf>>>,
     tx: ZeroSender<ThumbResult>,
     rx: ZeroReceiver<ThumbResult>,
@@ -50,6 +52,7 @@ impl ThumbnailEngine {
             gate: GenerationGate::new(),
             waker: Arc::new(OnceLock::new()),
             ram_cache: None,
+            zext_host: None,
             wanted: Arc::new(RwLock::new(HashSet::new())),
             tx,
             rx,
@@ -64,6 +67,10 @@ impl ThumbnailEngine {
 
     pub fn attach_ram_cache(&mut self, cache: Arc<ImageLruCache>) {
         self.ram_cache = Some(cache);
+    }
+
+    pub fn attach_zext_host(&mut self, host: Arc<ZextCodecHost>) {
+        self.zext_host = Some(host);
     }
 
     pub fn invalidate_pending(&mut self) {
@@ -108,6 +115,7 @@ impl ThumbnailEngine {
             let waker = Arc::clone(&self.waker);
             let gate_ref = self.gate.clone();
             let ram_ref = self.ram_cache.clone();
+            let zext_ref = self.zext_host.clone();
             let wanted_ref = Arc::clone(&self.wanted);
 
             self.pool.execute_if_current(&self.gate, gen_token, move || {
@@ -128,8 +136,13 @@ impl ThumbnailEngine {
                     resize_pixel_buffer(&decoded.buffer, THUMB_SIZE_PX)
                         .ok()
                         .map(Arc::new)
+                } else if let Ok(buf) = decode_thumbnail(&job_path, THUMB_SIZE_PX) {
+                    Some(Arc::new(buf))
                 } else {
-                    decode_thumbnail(&job_path, THUMB_SIZE_PX).ok().map(Arc::new)
+                    zext_ref
+                        .as_ref()
+                        .and_then(|h| h.decode_thumbnail_fallback(&job_path, THUMB_SIZE_PX))
+                        .map(Arc::new)
                 };
 
                 let out_gen = if gate_ref.is_current(gen_token) {

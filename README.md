@@ -79,6 +79,7 @@ ZView/
     ├── engine/                 # Layer 2: Non-blocking workers, caches & math
     │   ├── image_pipeline.rs   # Async decode, prefetch & dir scan workers + RAM cache
     │   ├── thumbnail_engine.rs # WorkStealingPool parallel 128px thumbnailer
+    │   ├── zext_host.rs        # Lazy ZEXT v1 C-ABI codec plugin loader (`ZextCodecHost`)
     │   ├── gpu_cache.rs        # VRAM GpuTextureCache with byte-budgeted LRU
     │   ├── animation_player.rs # Multi-frame GIF/WebP decoder & timer playback
     │   ├── file_watcher.rs     # Background file-change watcher
@@ -136,19 +137,19 @@ cargo test
 cargo test --no-default-features
 ```
 
-### Release Builds (Full vs Slim Core)
-- **Full Edition (default, 36+ formats, ~10.06 MB win-x64)**:
+### Release Builds (Full Static vs Modular `ZEXT v1` Core)
+- **Full Static Edition (default, 36+ formats in 1 file, `10.06 MB` win-x64)**:
   ```powershell
   cargo build --release
-  .\publish.ps1 -Version "v0.1.0"
+  .\publish.ps1 -Version "v0.1.0" -Mode Full
   ```
-- **Slim Core Edition (`formats-core`: PNG/JPEG/WebP/GIF/BMP/ICO/TIFF + EXIF/RAW JPEG preview, ~6.48 MB win-x64)**:
+- **Modular Core + Lazy `ZEXT` Plugin Edition (`zview.exe` `6.57 MB` Core + `zext_codec_pro.dll` `11.56 MB` loaded on demand)**:
   ```powershell
   cargo build --release --no-default-features
-  # Opt in individual codecs as needed:
-  cargo build --release --no-default-features --features "format-svg,format-jxl"
+  .\publish.ps1 -Version "v0.1.0" -Mode Modular
   ```
-Outputs `publish/zview/zview.exe` and `publish/release/ZView-v0.1.0-win-x64.zip`.
+  `ZextCodecHost` scans `extensions/*/manifest.json` (or `$env:ZVIEW_EXTENSIONS_DIR`) at startup with zero DLL loads, dynamically loading `zext_codec_pro.dll` only when opening specialty formats (`SVG`, `JXL`, `RAW`, `EXR`, `PSD`, etc.).
+Outputs `publish/zview/zview.exe` and `publish/release/ZView-v0.1.0-win-x64[-modular].zip`.
 
 ---
 

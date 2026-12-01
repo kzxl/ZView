@@ -4432,6 +4432,15 @@ name = "zero-core"
 version = "0.1.0"
 
 [[package]]
+name = "zero-ext-abi"
+version = "0.1.0"
+dependencies = [
+ "libloading",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "zero-image"
 version = "0.1.0"
 dependencies = [
@@ -4660,7 +4669,9 @@ dependencies = [
 name = "zview"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "zero-concurrency",
+ "zero-ext-abi",
  "zero-image",
  "zero-ui",
 ]

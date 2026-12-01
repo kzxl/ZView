@@ -208,3 +208,19 @@ fn zwidget_components_render_gpu_vectors() {
     tree.collect_draw_list(Rect::new(0.0, 0.0, 320.0, 240.0), None, false, &mut dl);
     assert!(dl.vectors.len() >= 10);
 }
+
+#[test]
+fn zext_codec_host_discovers_lazily_and_handles_missing_plugin() {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let missing = std::env::temp_dir().join(format!("zview_zext_empty_{nanos}"));
+    let host = crate::engine::zext_host::ZextCodecHost::from_dir(&missing);
+    assert_eq!(host.loaded_count(), 0);
+    assert!(!host.supports_extension(".svg"));
+    let err = host
+        .decode_file_fallback(Path::new("vector.svg"), false)
+        .expect_err("missing codec must fail cleanly");
+    assert!(err.contains("Unsupported format"));
+}

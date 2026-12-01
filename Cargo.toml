@@ -27,6 +27,8 @@ format-psd = ["zero-image/format-psd"]
 zero-ui = { path = "../../ZeroRust/crates/ui/zero-ui" }
 zero-image = { path = "../../ZeroRust/crates/media/zero-image", default-features = false, features = ["formats-core"] }
 zero-concurrency = { path = "../../ZeroRust/crates/industrial/zero-concurrency" }
+zero-ext-abi = { path = "../../ZeroRust/crates/industrial/zero-ext-abi", default-features = false, features = ["loader"] }
+serde_json = "1"
 
 [profile.release]
 opt-level = "s"

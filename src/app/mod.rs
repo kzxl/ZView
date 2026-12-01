@@ -41,6 +41,9 @@ impl ZViewApp {
         let viewport = ViewportState::default();
         let mut filmstrip = FilmstripState::default();
         filmstrip.thumbs.attach_ram_cache(viewport.pipeline.cache_arc());
+        filmstrip
+            .thumbs
+            .attach_zext_host(viewport.pipeline.zext_host_arc());
         Self {
             initial_path,
             persist_config: false,
