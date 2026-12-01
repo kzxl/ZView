@@ -96,12 +96,12 @@ impl ZViewApp {
         };
 
         col()
-            .w(310.0)
+            .w((self.drawer_width - 6.0).max(200.0))
             .h_full()
             .p(16.0)
             .gap(10.0)
             .bg(t.bg_card)
-            .border(1.0, t.border_default)
+            .border_left(1.0, t.border_default)
             .child(
                 row()
                     .w_full()

@@ -3,7 +3,7 @@ use crate::ZViewApp;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use zero_ui::{
-    box_el, col, row, spacer, text, z_button_ghost, z_button_primary, z_tabs, z_text_input_state,
+    col, row, text, z_button_ghost, z_button_primary, z_modal, z_tabs, z_text_input_state,
     AppEvent, Element, KeyCode, TextInputState, UiContext,
 };
 
@@ -209,7 +209,7 @@ impl ZViewApp {
         self.viewport.watcher.watch(target);
         self.rebuild_filmstrip_filter(ctx);
         self.close_rename_modal(ctx);
-        self.set_notice(self.tr().notice_renamed);
+        self.set_notice_tone(self.tr().notice_renamed, zero_ui::StatusTone::Success, ctx);
     }
 
     fn apply_batch_rename(&mut self, ctx: &mut UiContext) {
@@ -250,7 +250,11 @@ impl ZViewApp {
         }
         self.rescan_current_folder();
         self.close_rename_modal(ctx);
-        self.set_notice(self.tr().notice_batch_renamed);
+        self.set_notice_tone(
+            self.tr().notice_batch_renamed,
+            zero_ui::StatusTone::Success,
+            ctx,
+        );
     }
 
     pub(crate) fn view_rename_modal(&self, ctx: &UiContext) -> Element {
@@ -283,23 +287,9 @@ impl ZViewApp {
             }
         };
 
-        let mut card = col()
-            .w(420.0)
-            .p(18.0)
-            .gap(12.0)
-            .rounded(10.0)
-            .bg(t.bg_card)
-            .border(1.0, t.border_default)
-            .stop_pointer()
-            .focus_trap()
-            .child(
-                row()
-                    .w_full()
-                    .items_center()
-                    .child(text(s.rename_title).font_size(12.0).bold().color(t.primary_accent))
-                    .child(spacer())
-                    .child(z_button_ghost(s.close, ACT_CLOSE_RENAME, t)),
-            )
+        let mut body = col()
+            .w_full()
+            .gap(10.0)
             .child(z_tabs(
                 &[
                     (s.rename_tab_single, ACT_RENAME_TAB_SINGLE),
@@ -317,28 +307,15 @@ impl ZViewApp {
             );
 
         if let Some(ref err) = self.rename.error {
-            card = card.child(text(err.clone()).font_size(11.5).color(t.danger));
+            body = body.child(text(err.clone()).font_size(11.5).color(t.danger));
         }
 
-        card = card.child(
-            row()
-                .w_full()
-                .justify_between()
-                .child(z_button_ghost(s.rename_cancel, ACT_CLOSE_RENAME, t))
-                .child(z_button_primary(s.rename_apply, ACT_RENAME_APPLY, t)),
-        );
+        let footer = row()
+            .gap(8.0)
+            .child(z_button_ghost(s.rename_cancel, ACT_CLOSE_RENAME, t))
+            .child(z_button_primary(s.rename_apply, ACT_RENAME_APPLY, t));
 
-        box_el()
-            .absolute()
-            .left(0.0)
-            .top(0.0)
-            .fill()
-            .z_index(120)
-            .stop_pointer()
-            .items_center()
-            .justify_center()
-            .on_click(ACT_CLOSE_RENAME)
-            .child(card)
+        z_modal(s.rename_title, body, footer, ACT_CLOSE_RENAME, t).portal()
     }
 }
 

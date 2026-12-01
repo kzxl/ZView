@@ -66,12 +66,8 @@ impl ZViewApp {
             .gap(10.0)
             .items_center()
             .bg(t.bg_card)
-            .border(1.0, t.border_subtle)
+            .border_top(1.0, t.border_subtle)
             .child(text(left).font_size(11.0).mono().color(t.text_secondary));
-
-        if let Some(msg) = self.active_notice() {
-            bar = bar.child(z_badge(msg, t.selection_bg, t.primary_accent));
-        }
 
         if let Some(p) = self.viewport.pixel_probe {
             let probe_text = if p.a == 255 {

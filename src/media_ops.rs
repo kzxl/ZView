@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use zero_image::{DecodedImage, ImageMetadata, PixelBuffer};
-use zero_ui::{clipboard, UiContext};
+use zero_ui::{clipboard, StatusTone, UiContext};
 
 pub const ACT_COPY_IMAGE: u64 = 40;
 pub const ACT_PASTE_IMAGE: u64 = 41;
@@ -15,14 +15,33 @@ pub const ACT_ANIM_PREV_FRAME: u64 = 45;
 pub const ACT_TOGGLE_AUTO_RELOAD: u64 = 46;
 
 impl ZViewApp {
-    pub(crate) fn set_notice(&mut self, msg: impl Into<String>) {
-        self.viewport.status_notice = Some((msg.into(), Instant::now() + Duration::from_secs(3)));
+    pub(crate) fn set_notice(&mut self, msg: impl Into<String>, ctx: &mut UiContext) {
+        self.set_notice_tone(msg, StatusTone::Info, ctx);
     }
 
+    pub(crate) fn set_notice_tone(
+        &mut self,
+        msg: impl Into<String>,
+        tone: StatusTone,
+        ctx: &mut UiContext,
+    ) {
+        self.viewport.status_notice = Some((
+            msg.into(),
+            tone,
+            Instant::now() + Duration::from_secs(3),
+        ));
+        ctx.request_redraw_after(Duration::from_millis(3050));
+    }
+
+    #[cfg(test)]
     pub(crate) fn active_notice(&self) -> Option<&str> {
-        let (ref msg, until) = self.viewport.status_notice.as_ref()?;
+        self.active_notice_with_tone().map(|(msg, _)| msg)
+    }
+
+    pub(crate) fn active_notice_with_tone(&self) -> Option<(&str, StatusTone)> {
+        let (ref msg, tone, until) = self.viewport.status_notice.as_ref()?;
         if Instant::now() <= *until {
-            Some(msg.as_str())
+            Some((msg.as_str(), *tone))
         } else {
             None
         }
@@ -30,10 +49,10 @@ impl ZViewApp {
 
     pub(crate) fn handle_media_action(&mut self, action: u64, ctx: &mut UiContext) -> bool {
         match action {
-            ACT_COPY_IMAGE => self.copy_current_image(),
+            ACT_COPY_IMAGE => self.copy_current_image(ctx),
             ACT_PASTE_IMAGE => self.paste_clipboard_image(ctx),
             ACT_DELETE_FILE => self.delete_current_file(ctx),
-            ACT_ANIM_PLAY_PAUSE => self.viewport.animation.toggle_play(),
+            ACT_ANIM_PLAY_PAUSE => self.viewport.animation.toggle_play(ctx),
             ACT_ANIM_NEXT_FRAME => {
                 if let Some((h, sz)) = self.viewport.animation.step_frame(1, ctx) {
                     self.viewport.image_handle = Some(h);
@@ -56,16 +75,16 @@ impl ZViewApp {
         true
     }
 
-    pub(crate) fn copy_current_image(&mut self) {
+    pub(crate) fn copy_current_image(&mut self, ctx: &mut UiContext) {
         let s = self.tr();
         let Some(ref decoded) = self.viewport.current_decoded else {
             return;
         };
         let buf = &decoded.buffer;
         if clipboard::set_image_bgra(buf.width, buf.height, &buf.bgra_pixels) {
-            self.set_notice(s.notice_copied_image);
+            self.set_notice_tone(s.notice_copied_image, StatusTone::Success, ctx);
         } else {
-            self.set_notice(s.notice_copy_failed);
+            self.set_notice_tone(s.notice_copy_failed, StatusTone::Danger, ctx);
         }
     }
 
@@ -74,7 +93,7 @@ impl ZViewApp {
             self.load_clipboard_buffer(w, h, bgra, ctx);
         } else {
             let msg = self.tr().notice_clipboard_empty;
-            self.set_notice(msg);
+            self.set_notice_tone(msg, StatusTone::Info, ctx);
         }
     }
 
@@ -137,7 +156,7 @@ impl ZViewApp {
         if self.exif.open {
             self.ensure_histogram_computed();
         }
-        self.set_notice(s.notice_pasted_image);
+        self.set_notice_tone(s.notice_pasted_image, StatusTone::Success, ctx);
     }
 
     pub(crate) fn delete_current_file(&mut self, ctx: &mut UiContext) {
@@ -148,10 +167,10 @@ impl ZViewApp {
         match shell_menu::move_to_recycle_bin(&path) {
             Ok(()) => {
                 self.remove_path_from_folder(&path, ctx);
-                self.set_notice(self.tr().notice_deleted_file);
+                self.set_notice_tone(self.tr().notice_deleted_file, StatusTone::Success, ctx);
             }
             Err(_) => {
-                self.set_notice(s.notice_delete_failed);
+                self.set_notice_tone(s.notice_delete_failed, StatusTone::Danger, ctx);
             }
         }
     }
@@ -252,7 +271,7 @@ impl ZViewApp {
             .request_decode(path.clone(), self.exif.open);
         self.viewport.active_generation = gen;
         self.viewport.loading_path = Some(path);
-        self.set_notice(self.tr().notice_reloaded);
+        self.set_notice_tone(self.tr().notice_reloaded, StatusTone::Success, ctx);
     }
 }
 

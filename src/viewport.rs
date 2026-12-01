@@ -11,7 +11,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use zero_image::{DecodedImage, HistogramData, ImageMetadata};
 use zero_ui::{
-    box_el, col, image_el, text, z_button_primary, Element, ImageHandle, ImageTransform, UiContext,
+    box_el, image_el, row, z_error_state, z_skeleton_rows, CardStyle, Element, ImageHandle,
+    ImageTransform, StatusTone, UiContext, ZButton, ZCard, ZIcon,
 };
 
 pub struct ViewportState {
@@ -42,7 +43,7 @@ pub struct ViewportState {
     pub auto_reload: bool,
     pub preserve_view_on_reload: bool,
     pub ephemeral_handle: Option<ImageHandle>,
-    pub status_notice: Option<(String, Instant)>,
+    pub status_notice: Option<(String, StatusTone, Instant)>,
     pub watcher: FileWatcher,
     pub animation: AnimationPlayer,
 }
@@ -363,32 +364,20 @@ impl ZViewApp {
                 .file_name()
                 .and_then(|n| n.to_str())
                 .unwrap_or("image");
+            let title = format!("{} {name}...", s.decoding_prefix);
+            let card = ZCard::new(t)
+                .style(CardStyle::elevated(t))
+                .title(&title)
+                .subtitle(s.decoding_sub)
+                .child(z_skeleton_rows(2, t))
+                .build()
+                .w(380.0);
             return box_el()
                 .flex_1()
                 .h_full()
                 .items_center()
                 .justify_center()
-                .child(
-                    col()
-                        .w(380.0)
-                        .p(24.0)
-                        .gap(10.0)
-                        .rounded(10.0)
-                        .bg(t.bg_card)
-                        .border(1.0, t.border_default)
-                        .items_center()
-                        .child(
-                            text(format!("{} {name}...", s.decoding_prefix))
-                                .font_size(14.0)
-                                .bold()
-                                .color(t.text_primary),
-                        )
-                        .child(
-                            text(s.decoding_sub)
-                                .font_size(12.0)
-                                .color(t.text_secondary),
-                        ),
-                );
+                .child(card);
         }
 
         if let Some(ref err) = self.viewport.error_msg {
@@ -398,46 +387,35 @@ impl ZViewApp {
                 .items_center()
                 .justify_center()
                 .child(
-                    col()
-                        .w(420.0)
-                        .p(24.0)
-                        .gap(12.0)
-                        .rounded(10.0)
-                        .bg(t.bg_card)
-                        .border(1.0, t.danger)
-                        .items_center()
-                        .child(text(s.decode_error).font_size(15.0).bold().color(t.danger))
-                        .child(text(err.clone()).font_size(12.0).color(t.text_secondary))
-                        .child(z_button_primary(s.open_another, ACT_OPEN_FILE, t)),
+                    z_error_state(
+                        s.decode_error,
+                        err,
+                        Some((s.open_another, ACT_OPEN_FILE)),
+                        t,
+                    )
+                    .w(440.0),
                 );
         }
+
+        let empty_card = ZCard::new(t)
+            .style(CardStyle::elevated(t))
+            .title(s.empty_title)
+            .subtitle(s.empty_subtitle)
+            .footer(
+                row().w_full().justify_center().child(
+                    ZButton::new(s.open_image, ACT_OPEN_FILE, t)
+                        .icon_left(ZIcon::Folder)
+                        .build(),
+                ),
+            )
+            .build()
+            .w(460.0);
 
         box_el()
             .flex_1()
             .h_full()
             .items_center()
             .justify_center()
-            .child(
-                col()
-                    .w(460.0)
-                    .p(28.0)
-                    .gap(12.0)
-                    .rounded(12.0)
-                    .bg(t.bg_card)
-                    .border(1.0, t.border_default)
-                    .items_center()
-                    .child(
-                        text(s.empty_title)
-                            .font_size(16.0)
-                            .bold()
-                            .color(t.text_primary),
-                    )
-                    .child(
-                        text(s.empty_subtitle)
-                            .font_size(12.0)
-                            .color(t.text_secondary),
-                    )
-                    .child(z_button_primary(s.open_image, ACT_OPEN_FILE, t)),
-            )
+            .child(empty_card)
     }
 }

@@ -1,5 +1,10 @@
 use crate::{ZViewApp, ACT_TOGGLE_EXIF};
-use zero_ui::{col, row, spacer, text, z_button_ghost, z_divider_h, z_histogram_bars, Element, UiContext};
+use zero_image::HistogramData;
+use zero_ui::{
+    box_el, col, row, spacer, text, z_button_ghost, z_divider_h, Color, Element, UiContext, ZTheme,
+};
+
+const SCOPE_BINS: usize = 64;
 
 pub struct ExifDrawerState {
     pub open: bool,
@@ -16,12 +21,12 @@ impl ZViewApp {
         let t = &ctx.theme;
         let s = self.tr();
         let mut panel = col()
-            .w(310.0)
+            .w((self.drawer_width - 6.0).max(200.0))
             .h_full()
             .p(16.0)
             .gap(10.0)
             .bg(t.bg_card)
-            .border(1.0, t.border_default)
+            .border_left(1.0, t.border_default)
             .child(
                 row()
                     .w_full()
@@ -39,7 +44,7 @@ impl ZViewApp {
 
         if let Some(ref hist) = self.viewport.histogram {
             panel = panel
-                .child(z_histogram_bars(&hist.luminance_bins, 84.0, t))
+                .child(view_rgb_histogram_scope(hist, t))
                 .child(
                     row()
                         .w_full()
@@ -99,7 +104,7 @@ impl ZViewApp {
     }
 }
 
-fn kv_row(label: &str, value: &str, t: &zero_ui::ZTheme) -> Element {
+fn kv_row(label: &str, value: &str, t: &ZTheme) -> Element {
     let display = if value.is_empty() { "-" } else { value };
     row()
         .w_full()
@@ -111,6 +116,101 @@ fn kv_row(label: &str, value: &str, t: &zero_ui::ZTheme) -> Element {
                 .font_size(11.0)
                 .mono()
                 .bold()
+                .flex_1()
+                .text_right()
+                .truncate()
                 .color(t.text_primary),
         )
+}
+
+fn downsample_channel(bins: &[i32; 256]) -> [f32; SCOPE_BINS] {
+    let mut out = [0.0f32; SCOPE_BINS];
+    for (i, slot) in out.iter_mut().enumerate() {
+        let base = i * 4;
+        let sum = bins[base] + bins[base + 1] + bins[base + 2] + bins[base + 3];
+        *slot = sum.max(0) as f32;
+    }
+    out
+}
+
+fn view_rgb_histogram_scope(hist: &HistogramData, t: &ZTheme) -> Element {
+    let mut luma = downsample_channel(&hist.luminance_bins);
+    let mut red = downsample_channel(&hist.red_bins);
+    let mut green = downsample_channel(&hist.green_bins);
+    let mut blue = downsample_channel(&hist.blue_bins);
+
+    let peak = luma
+        .iter()
+        .chain(red.iter())
+        .chain(green.iter())
+        .chain(blue.iter())
+        .copied()
+        .fold(1.0f32, f32::max);
+
+    for arr in [&mut luma, &mut red, &mut green, &mut blue] {
+        for v in arr.iter_mut() {
+            *v = (*v / peak).clamp(0.0, 1.0);
+        }
+    }
+
+    let grid_col = t.border_default.with_alpha(0.35);
+    let luma_fill = t.text_primary.with_alpha(0.14);
+    let luma_stroke = t.text_secondary.with_alpha(0.75);
+
+    box_el()
+        .w_full()
+        .h(96.0)
+        .rounded(t.radius_md)
+        .bg(t.bg_input)
+        .border(1.0, t.border_subtle)
+        .clip()
+        .custom_paint(move |p| {
+            if p.rect.w <= 12.0 || p.rect.h <= 12.0 {
+                return;
+            }
+            let pad_x = 4.0;
+            let pad_y = 6.0;
+            let inner_w = (p.rect.w - pad_x * 2.0).max(1.0);
+            let inner_h = (p.rect.h - pad_y * 2.0).max(1.0);
+            let baseline = p.rect.h - pad_y;
+
+            for frac in [0.25f32, 0.5, 0.75] {
+                let gx = pad_x + inner_w * frac;
+                p.line((gx, pad_y), (gx, baseline), 1.0, grid_col);
+            }
+            let mid_y = pad_y + inner_h * 0.5;
+            p.line((pad_x, mid_y), (p.rect.w - pad_x, mid_y), 1.0, grid_col);
+
+            let map_pts = |vals: &[f32; SCOPE_BINS]| -> Vec<(f32, f32)> {
+                vals.iter()
+                    .enumerate()
+                    .map(|(i, &v)| {
+                        let x = pad_x + (i as f32 / (SCOPE_BINS - 1) as f32) * inner_w;
+                        let y = baseline - v * inner_h;
+                        (x, y)
+                    })
+                    .collect()
+            };
+
+            let luma_pts = map_pts(&luma);
+            p.area_chart(&luma_pts, baseline, luma_fill, 1.2, luma_stroke);
+            p.polyline(
+                &map_pts(&red),
+                1.35,
+                Color::hex(0xEF4444).with_alpha(0.85),
+                false,
+            );
+            p.polyline(
+                &map_pts(&green),
+                1.35,
+                Color::hex(0x22C55E).with_alpha(0.85),
+                false,
+            );
+            p.polyline(
+                &map_pts(&blue),
+                1.35,
+                Color::hex(0x3B82F6).with_alpha(0.90),
+                false,
+            );
+        })
 }

@@ -16,7 +16,7 @@ pub struct PixelProbe {
 impl ZViewApp {
     pub(super) fn viewport_rect(&self, ctx: &UiContext) -> Rect {
         let drawer_w = if self.exif.open || self.settings.open {
-            310.0
+            self.drawer_width
         } else {
             0.0
         };

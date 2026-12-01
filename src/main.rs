@@ -43,8 +43,8 @@ use filmstrip::{
 use std::path::PathBuf;
 use zero_image::{SortBy, SortDirection};
 use zero_ui::{
-    clipboard, col, row, run, run_headless_smoke_test, AppEvent, Element, KeyCode, UiContext,
-    ZApplication, ZTheme,
+    clipboard, col, row, run, run_headless_smoke_test, splitter_size_from_pointer, z_splitter_v,
+    z_toast, AppEvent, Element, KeyCode, UiContext, ZApplication, ZTheme,
 };
 
 pub const ACT_OPEN_FILE: u64 = 1;
@@ -62,12 +62,15 @@ pub const ACT_ROTATE_CCW: u64 = 12;
 pub const ACT_FLIP_H: u64 = 13;
 pub const ACT_FLIP_V: u64 = 14;
 pub const ACT_TOGGLE_GRID: u64 = 15;
+pub const ACT_DRAWER_SPLIT: u64 = 64;
+pub const ACT_DISMISS_NOTICE: u64 = 65;
 
 pub struct ZViewApp {
     pub initial_path: Option<PathBuf>,
     pub persist_config: bool,
     pub start_dark_theme: bool,
     pub language: i18n::Language,
+    pub drawer_width: f32,
     pub viewport: viewport::ViewportState,
     pub exif: exif_drawer::ExifDrawerState,
     pub settings: settings_drawer::SettingsDrawerState,
@@ -84,6 +87,7 @@ impl ZViewApp {
             persist_config: false,
             start_dark_theme: true,
             language: i18n::Language::default(),
+            drawer_width: 310.0,
             viewport: viewport::ViewportState::default(),
             exif: exif_drawer::ExifDrawerState::default(),
             settings: settings_drawer::SettingsDrawerState::default(),
@@ -112,7 +116,7 @@ impl ZViewApp {
         if action != ACT_FILTER_INPUT && self.filmstrip.filter_input.focused {
             self.filmstrip.filter_input.set_focused(false);
         }
-        if action >= ACT_FILMSTRIP_BASE {
+        if (ACT_FILMSTRIP_BASE..ACT_FILMSTRIP_BASE + 1_000_000).contains(&action) {
             self.open_filtered_slot((action - ACT_FILMSTRIP_BASE) as usize, ctx);
             return;
         }
@@ -125,6 +129,9 @@ impl ZViewApp {
         }
         match action {
             ACT_CLOSE_CONTEXT_MENU => {}
+            ACT_DISMISS_NOTICE => {
+                self.viewport.status_notice = None;
+            }
             ACT_OPEN_FILE => {
                 if let Some(path) = ctx.open_image_dialog() {
                     self.open_path(&path, ctx);
@@ -269,7 +276,6 @@ impl ZApplication for ZViewApp {
             .watcher
             .set_enabled(self.viewport.auto_reload);
         self.viewport.animation.attach_waker(waker.clone());
-        self.pro.slideshow.attach_waker(waker.clone());
         self.filmstrip.thumbs.attach_waker(waker);
         if let Some(path) = self.initial_path.clone() {
             self.open_path(&path, ctx);
@@ -331,21 +337,30 @@ impl ZApplication for ZViewApp {
             AppEvent::PointerDrag { action, x, .. } if action == pro_suite::ACT_COMPARE_DRAG => {
                 self.handle_compare_drag(x, ctx);
             }
+            AppEvent::PointerDrag { action, x, .. } if action == ACT_DRAWER_SPLIT => {
+                self.drawer_width =
+                    splitter_size_from_pointer(ctx.window_size.0 - x, 0.0, 240.0, 520.0);
+            }
             AppEvent::KeyPress(key) => self.handle_key_press(key, ctx),
-            AppEvent::Wake | AppEvent::FrameRendered { .. } => self.poll_async_results(ctx),
+            AppEvent::Wake | AppEvent::Tick { .. } | AppEvent::FrameRendered { .. } => {
+                self.poll_async_results(ctx);
+            }
             AppEvent::DoubleClick { .. }
             | AppEvent::PointerDown { .. }
             | AppEvent::PointerDrag { .. }
             | AppEvent::PointerUp { .. }
             | AppEvent::TextInput(_)
             | AppEvent::ImePreedit { .. }
-            | AppEvent::ImeCommit(_) => {}
+            | AppEvent::ImeCommit(_)
+            | AppEvent::ScaleFactorChanged(_)
+            | AppEvent::ThemeChanged { .. } => {}
         }
     }
 
     fn view(&self, ctx: &UiContext) -> Element {
         let t = &ctx.theme;
-        col()
+        let drawer_open = self.exif.open || self.settings.open;
+        let mut root = col()
             .fill()
             .bg(t.bg_primary)
             .child(self.view_titlebar(ctx))
@@ -355,6 +370,7 @@ impl ZApplication for ZViewApp {
                     .flex_1()
                     .w_full()
                     .child(self.view_viewport(ctx))
+                    .when(drawer_open, |r| r.child(z_splitter_v(ACT_DRAWER_SPLIT, t)))
                     .when(self.exif.open, |r| r.child(self.view_exif_drawer(ctx)))
                     .when(self.settings.open, |r| {
                         r.child(self.view_settings_drawer(ctx))
@@ -365,7 +381,18 @@ impl ZApplication for ZViewApp {
             .when(self.context_menu.open, |c| {
                 c.child(self.view_context_menu(ctx))
             })
-            .when(self.rename.open, |c| c.child(self.view_rename_modal(ctx)))
+            .when(self.rename.open, |c| c.child(self.view_rename_modal(ctx)));
+
+        if let Some((msg, tone)) = self.active_notice_with_tone() {
+            root = root.child(
+                z_toast("ZView", msg, tone, Some(ACT_DISMISS_NOTICE), t)
+                    .absolute()
+                    .right(14.0)
+                    .bottom(38.0)
+                    .portal(),
+            );
+        }
+        root
     }
 }
 

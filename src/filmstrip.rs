@@ -4,8 +4,9 @@ use crate::ZViewApp;
 use std::path::PathBuf;
 use zero_image::{SortBy, SortDirection};
 use zero_ui::{
-    box_el, col, image_el, row, spacer, text, z_badge, z_button_ghost, z_text_input_state,
-    Element, ImageFit, TextInputState, UiContext,
+    box_el, col, image_el, row, spacer, text, z_badge, z_button_ghost, z_icon,
+    z_text_input_styled, CursorKind, Element, ImageFit, InputStyle, TextInputState, UiContext,
+    ZIcon,
 };
 
 pub const FILMSTRIP_HEIGHT: f32 = 104.0;
@@ -203,6 +204,23 @@ impl ZViewApp {
             SortDirection::Descending => s.sort_desc,
         };
 
+        let clear_btn = if !self.filmstrip.filter_input.value.is_empty() {
+            Some(
+                box_el()
+                    .w(18.0)
+                    .h(18.0)
+                    .rounded(4.0)
+                    .items_center()
+                    .justify_center()
+                    .hover_bg(t.bg_hover)
+                    .cursor(CursorKind::Pointer)
+                    .on_click(ACT_FILTER_CLEAR)
+                    .child(z_icon(ZIcon::Close, 10.0, t.text_muted)),
+            )
+        } else {
+            None
+        };
+
         let header = row()
             .w_full()
             .h(30.0)
@@ -210,17 +228,17 @@ impl ZViewApp {
             .gap(6.0)
             .items_center()
             .child(
-                z_text_input_state(
+                z_text_input_styled(
                     &self.filmstrip.filter_input,
                     s.filter_placeholder,
                     ACT_FILTER_INPUT,
+                    Some(z_icon(ZIcon::Search, 12.0, t.text_muted)),
+                    clear_btn,
+                    &InputStyle::standard(t),
                     t,
                 )
-                .w(200.0),
+                .w(220.0),
             )
-            .when(!self.filmstrip.filter_input.value.is_empty(), |r| {
-                r.child(z_button_ghost(s.clear, ACT_FILTER_CLEAR, t))
-            })
             .child(z_badge(&count_badge, t.bg_input, t.text_primary))
             .child(z_button_ghost(
                 self.filmstrip.thumb_fit.localized_label(s),
@@ -240,7 +258,7 @@ impl ZViewApp {
             .w_full()
             .h(FILMSTRIP_HEIGHT)
             .bg(t.bg_card)
-            .border(1.0, t.border_subtle)
+            .border_top(1.0, t.border_subtle)
             .child(header)
             .child(rail)
     }
@@ -301,7 +319,6 @@ impl ZViewApp {
                 },
             };
             let tile_w = preview_w + 8.0;
-            let label = truncate_label(raw_name, ((preview_w / 6.4) as usize).max(6));
             let fit_mode = match self.filmstrip.thumb_fit {
                 ThumbFitMode::Fill => ImageFit::Cover,
                 ThumbFitMode::Fit | ThumbFitMode::Strip => ImageFit::ContainTight,
@@ -314,7 +331,7 @@ impl ZViewApp {
                     .clip()
                     .rounded(4.0)
                     .bg(t.bg_primary)
-                    .child(image_el(handle, tw, th).fill().fit(fit_mode))
+                    .child(image_el(handle, tw, th).fill().rounded(4.0).fit(fit_mode))
             } else {
                 box_el()
                     .w(preview_w)
@@ -339,27 +356,25 @@ impl ZViewApp {
                 .rounded(6.0)
                 .bg(tile_bg)
                 .border(bw, bc)
+                .hover_border(t.primary_accent)
                 .items_center()
                 .on_click(ACT_FILMSTRIP_BASE + pos as u64)
                 .child(preview)
-                .child(text(label).font_size(10.0).mono().color(if is_active {
-                    t.primary_accent
-                } else {
-                    t.text_secondary
-                }));
+                .child(
+                    text(raw_name)
+                        .w_full()
+                        .font_size(10.0)
+                        .mono()
+                        .text_center()
+                        .truncate()
+                        .color(if is_active {
+                            t.primary_accent
+                        } else {
+                            t.text_secondary
+                        }),
+                );
             strip = strip.child(tile);
         }
         strip
     }
-}
-
-fn truncate_label(name: &str, max_chars: usize) -> String {
-    let count = name.chars().count();
-    if count <= max_chars {
-        return name.to_string();
-    }
-    let keep = max_chars.saturating_sub(2);
-    let mut out: String = name.chars().take(keep).collect();
-    out.push_str("..");
-    out
 }

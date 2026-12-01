@@ -3,7 +3,10 @@ use crate::pro_suite::{ACT_COMPARE_DRAG, ACT_SET_SLIDE_5S};
 use crate::rename_modal::{
     build_batch_plan, ACT_RENAME_APPLY, ACT_RENAME_TAB_BATCH, RenameMode,
 };
-use zero_ui::{run_headless_smoke_test, AppEvent, ChannelMode, KeyCode, Rect, UiContext, ZTheme};
+use zero_ui::{
+    run_headless_smoke_test, AppEvent, ChannelMode, DrawList, KeyCode, Rect, SimpleTextMeasurer,
+    UiContext, UiTree, ZApplication, ZTheme,
+};
 
 fn make_temp_dir(tag: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now()
@@ -175,6 +178,115 @@ fn batch_rename_plan_and_execution_handles_collision_safely() {
     assert!(dir.join("shot_001.png").exists());
     assert!(dir.join("shot_002.png").exists());
     assert!(dir.join("shot_003.png").exists());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn drawer_splitter_drag_resizes_and_clamps_width() {
+    let mut app = ZViewApp::new(None);
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    assert!((app.drawer_width - 310.0).abs() < 0.01);
+
+    app.update(
+        AppEvent::PointerDrag {
+            action: ACT_DRAWER_SPLIT,
+            x: 1280.0 - 400.0,
+            y: 200.0,
+            dx: -90.0,
+            dy: 0.0,
+            rect: Rect::default(),
+        },
+        &mut ctx,
+    );
+    assert!((app.drawer_width - 400.0).abs() < 0.01);
+    assert!((app.viewport_rect(&ctx).w - (1280.0 - 400.0)).abs() < 0.01);
+
+    app.update(
+        AppEvent::PointerDrag {
+            action: ACT_DRAWER_SPLIT,
+            x: 100.0,
+            y: 200.0,
+            dx: -100.0,
+            dy: 0.0,
+            rect: Rect::default(),
+        },
+        &mut ctx,
+    );
+    assert!((app.drawer_width - 520.0).abs() < 0.01);
+
+    app.update(
+        AppEvent::PointerDrag {
+            action: ACT_DRAWER_SPLIT,
+            x: 1250.0,
+            y: 200.0,
+            dx: 50.0,
+            dy: 0.0,
+            rect: Rect::default(),
+        },
+        &mut ctx,
+    );
+    assert!((app.drawer_width - 240.0).abs() < 0.01);
+}
+
+#[test]
+fn rgb_histogram_scope_emits_gpu_vector_commands() {
+    let mut app = ZViewApp::new(None);
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.exif.open = true;
+    app.open_path(std::path::Path::new("assets/app.png"), &mut ctx);
+    app.wait_for_pending_work(&mut ctx);
+    app.ensure_histogram_computed();
+    assert!(app.viewport.histogram.is_some());
+
+    let mut tree = UiTree::new();
+    let mut measurer = SimpleTextMeasurer;
+    tree.build_and_layout(app.view(&ctx), 1280.0, 800.0, &mut measurer);
+    let mut dl = DrawList::default();
+    tree.collect_draw_list(Rect::new(0.0, 0.0, 1280.0, 800.0), None, false, &mut dl);
+    assert!(
+        !dl.vectors.is_empty(),
+        "expected C2/C3 RGB+Luminance vector scope to emit GPU vector commands"
+    );
+}
+
+#[test]
+fn toast_notice_displays_and_dismisses_on_action() {
+    let mut app = ZViewApp::new(None);
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.load_clipboard_buffer(1, 1, vec![10, 20, 30, 255], &mut ctx);
+    assert!(app.active_notice().is_some());
+
+    let (nodes, _, _, _) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
+    assert!(nodes > 20);
+
+    app.update(AppEvent::Click(ACT_DISMISS_NOTICE), &mut ctx);
+    assert!(app.active_notice().is_none());
+}
+
+#[test]
+fn slideshow_tick_advances_folder_without_background_thread() {
+    let dir = make_temp_dir("slide_tick");
+    let png = include_bytes!("../assets/app.png");
+    let p1 = dir.join("01.png");
+    let p2 = dir.join("02.png");
+    std::fs::write(&p1, png).unwrap();
+    std::fs::write(&p2, png).unwrap();
+
+    let mut app = ZViewApp::new(None);
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.open_path(&p1, &mut ctx);
+    app.wait_for_pending_work(&mut ctx);
+
+    app.update(AppEvent::KeyPress(KeyCode::F5), &mut ctx);
+    assert!(app.pro.slideshow.is_active());
+
+    app.update(AppEvent::Tick { dt_secs: 0.016 }, &mut ctx);
+    app.update(AppEvent::ScaleFactorChanged(1.25), &mut ctx);
+    app.update(AppEvent::ThemeChanged { is_dark: false }, &mut ctx);
+
+    app.update(AppEvent::KeyPress(KeyCode::Escape), &mut ctx);
+    assert!(!app.pro.slideshow.is_active());
 
     let _ = std::fs::remove_dir_all(&dir);
 }

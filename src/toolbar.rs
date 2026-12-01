@@ -8,8 +8,8 @@ use crate::{
     ACT_TOGGLE_EXIF, ACT_TOGGLE_GRID, ACT_ZOOM_100, ACT_ZOOM_FIT, ACT_ZOOM_IN, ACT_ZOOM_OUT,
 };
 use zero_ui::{
-    row, spacer, z_badge, z_button_ghost, z_button_primary, z_divider_v, z_toggle_button, Element,
-    UiContext,
+    row, spacer, z_badge, z_button_ghost, z_divider_v, z_toggle_button, Element, UiContext,
+    ZButton, ZIcon,
 };
 
 impl ZViewApp {
@@ -26,16 +26,40 @@ impl ZViewApp {
             .gap(6.0)
             .items_center()
             .bg(t.bg_card)
-            .border(1.0, t.border_subtle)
-            .child(z_button_primary(s.open_image, ACT_OPEN_FILE, t))
+            .border_bottom(1.0, t.border_subtle)
+            .child(
+                ZButton::new(s.open_image, ACT_OPEN_FILE, t)
+                    .icon_left(ZIcon::Folder)
+                    .build(),
+            )
             .child(z_divider_v(t))
-            .child(z_button_ghost(s.prev, ACT_PREV_IMG, t))
-            .child(z_button_ghost(s.next, ACT_NEXT_IMG, t))
+            .child(
+                ZButton::new(s.prev, ACT_PREV_IMG, t)
+                    .variant_ghost(t)
+                    .icon_left(ZIcon::ChevronLeft)
+                    .build(),
+            )
+            .child(
+                ZButton::new(s.next, ACT_NEXT_IMG, t)
+                    .variant_ghost(t)
+                    .icon_right(ZIcon::ChevronRight)
+                    .build(),
+            )
             .child(z_divider_v(t))
             .child(z_button_ghost(s.fit, ACT_ZOOM_FIT, t))
             .child(z_button_ghost("1:1", ACT_ZOOM_100, t))
-            .child(z_button_ghost("-", ACT_ZOOM_OUT, t))
-            .child(z_button_ghost("+", ACT_ZOOM_IN, t))
+            .child(
+                ZButton::new("", ACT_ZOOM_OUT, t)
+                    .variant_ghost(t)
+                    .icon_left(ZIcon::Minus)
+                    .build(),
+            )
+            .child(
+                ZButton::new("", ACT_ZOOM_IN, t)
+                    .variant_ghost(t)
+                    .icon_left(ZIcon::Plus)
+                    .build(),
+            )
             .child(z_divider_v(t))
             .child(z_button_ghost(s.rot_90, ACT_ROTATE_CW, t))
             .child(z_button_ghost(s.flip_h, ACT_FLIP_H, t))

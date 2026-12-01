@@ -1,6 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
-use std::thread::JoinHandle;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use zero_concurrency::{channel, DedicatedWorker, GenerationGate, WorkerMode, ZeroReceiver};
 use zero_image::{decode_animation, AnimationFrame};
@@ -17,19 +16,11 @@ struct AnimLoadResponse {
     frames: Vec<AnimationFrame>,
 }
 
-struct TimerState {
-    shutdown: bool,
-    playing: bool,
-    wake_at: Instant,
-}
-
 pub struct AnimationPlayer {
     gate: GenerationGate,
     worker: DedicatedWorker<AnimLoadRequest>,
     rx: ZeroReceiver<AnimLoadResponse>,
     waker: Arc<OnceLock<UiWaker>>,
-    timer_state: Arc<(Mutex<TimerState>, Condvar)>,
-    timer_thread: Option<JoinHandle<()>>,
     path: Option<PathBuf>,
     frames: Vec<(Arc<zero_image::PixelBuffer>, u32)>,
     handles: Vec<Option<ImageHandle>>,
@@ -75,51 +66,11 @@ impl AnimationPlayer {
             },
         );
 
-        let timer_state = Arc::new((
-            Mutex::new(TimerState {
-                shutdown: false,
-                playing: false,
-                wake_at: Instant::now(),
-            }),
-            Condvar::new(),
-        ));
-        let ts_bg = Arc::clone(&timer_state);
-        let waker_bg = Arc::clone(&waker);
-        let timer_thread = std::thread::Builder::new()
-            .name("zview-anim-tick".to_string())
-            .spawn(move || {
-                let (lock, cvar) = &*ts_bg;
-                let mut st = lock.lock().unwrap();
-                loop {
-                    if st.shutdown {
-                        break;
-                    }
-                    if !st.playing {
-                        st = cvar.wait(st).unwrap();
-                        continue;
-                    }
-                    let now = Instant::now();
-                    if now >= st.wake_at {
-                        st.playing = false;
-                        if let Some(w) = waker_bg.get() {
-                            w.wake();
-                        }
-                        continue;
-                    }
-                    let wait = st.wake_at.saturating_duration_since(now);
-                    let (g, _) = cvar.wait_timeout(st, wait).unwrap();
-                    st = g;
-                }
-            })
-            .ok();
-
         Self {
             gate,
             worker,
             rx,
             waker,
-            timer_state,
-            timer_thread,
             path: None,
             frames: Vec::new(),
             handles: Vec::new(),
@@ -160,7 +111,6 @@ impl AnimationPlayer {
         self.path = None;
         self.frame_index = 0;
         self.playing = false;
-        self.sync_timer();
     }
 
     pub fn is_animated(&self) -> bool {
@@ -175,16 +125,16 @@ impl AnimationPlayer {
         }
     }
 
-    pub fn toggle_play(&mut self) {
+    pub fn toggle_play(&mut self, ctx: &mut UiContext) {
         if self.frames.len() <= 1 {
             return;
         }
         self.playing = !self.playing;
         if self.playing {
-            let delay = self.frames[self.frame_index].1;
-            self.next_frame_at = Instant::now() + Duration::from_millis(delay as u64);
+            let delay = Duration::from_millis(self.frames[self.frame_index].1 as u64);
+            self.next_frame_at = Instant::now() + delay;
+            ctx.request_redraw_after(delay);
         }
-        self.sync_timer();
     }
 
     pub fn step_frame(
@@ -197,7 +147,6 @@ impl AnimationPlayer {
             return None;
         }
         self.playing = false;
-        self.sync_timer();
         self.frame_index = ((self.frame_index as isize + delta).rem_euclid(len as isize)) as usize;
         Some(self.ensure_current_handle(ctx))
     }
@@ -215,12 +164,13 @@ impl AnimationPlayer {
         }
         let now = Instant::now();
         if now < self.next_frame_at {
+            ctx.request_redraw_after(self.next_frame_at.saturating_duration_since(now));
             return None;
         }
         self.frame_index = (self.frame_index + 1) % self.frames.len();
-        let delay = self.frames[self.frame_index].1;
-        self.next_frame_at = now + Duration::from_millis(delay as u64);
-        self.sync_timer();
+        let delay = Duration::from_millis(self.frames[self.frame_index].1 as u64);
+        self.next_frame_at = now + delay;
+        ctx.request_redraw_after(delay);
         Some(self.ensure_current_handle(ctx))
     }
 
@@ -231,7 +181,6 @@ impl AnimationPlayer {
         if frames.len() <= 1 {
             self.frames.clear();
             self.playing = false;
-            self.sync_timer();
             return;
         }
         self.frames = frames
@@ -241,8 +190,9 @@ impl AnimationPlayer {
         self.handles = vec![None; self.frames.len()];
         self.frame_index = 0;
         self.playing = true;
-        self.next_frame_at = Instant::now() + Duration::from_millis(self.frames[0].1 as u64);
-        self.sync_timer();
+        let delay = Duration::from_millis(self.frames[0].1 as u64);
+        self.next_frame_at = Instant::now() + delay;
+        ctx.request_redraw_after(delay);
     }
 
     fn ensure_current_handle(&mut self, ctx: &mut UiContext) -> (ImageHandle, (u32, u32)) {
@@ -257,15 +207,6 @@ impl AnimationPlayer {
             h
         };
         (handle, size)
-    }
-
-    fn sync_timer(&self) {
-        let (lock, cvar) = &*self.timer_state;
-        if let Ok(mut st) = lock.lock() {
-            st.playing = self.playing && self.frames.len() > 1;
-            st.wake_at = self.next_frame_at;
-        }
-        cvar.notify_all();
     }
 
     #[cfg(test)]
@@ -285,18 +226,5 @@ impl AnimationPlayer {
             }
         }
         true
-    }
-}
-
-impl Drop for AnimationPlayer {
-    fn drop(&mut self) {
-        let (lock, cvar) = &*self.timer_state;
-        if let Ok(mut st) = lock.lock() {
-            st.shutdown = true;
-        }
-        cvar.notify_all();
-        if let Some(h) = self.timer_thread.take() {
-            let _ = h.join();
-        }
     }
 }

@@ -67,8 +67,10 @@ impl ZViewApp {
                 } else if self.context_menu.open {
                     self.context_menu.open = false;
                 } else if self.pro.slideshow.is_active() {
-                    self.pro.slideshow.set_active(false, self.pro.slideshow_secs);
-                    self.set_notice(self.tr().notice_slide_off);
+                    self.pro
+                        .slideshow
+                        .set_active(false, self.pro.slideshow_secs, ctx);
+                    self.set_notice(self.tr().notice_slide_off, ctx);
                 } else if self.pro.compare.active {
                     self.toggle_compare(ctx);
                 } else if self.settings.open {

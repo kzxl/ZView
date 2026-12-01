@@ -1,10 +1,10 @@
 use crate::ZViewApp;
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
-use std::thread::JoinHandle;
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 use zero_ui::{
     box_el, col, compute_image_rect, image_el, row, spacer, text, z_badge, z_button_ghost,
-    ChannelMode, CursorKind, Element, ImageFit, ImageHandle, UiContext, UiWaker,
+    z_canvas, ChannelMode, Color, CursorKind, Element, ImageFit, ImageHandle, StatusTone,
+    UiContext,
 };
 
 pub const ACT_CYCLE_CHANNEL: u64 = 47;
@@ -41,17 +41,10 @@ impl Default for CompareState {
     }
 }
 
-struct SlideTimerInner {
-    shutdown: bool,
+pub struct SlideshowTimer {
     active: bool,
     interval_secs: u32,
-    pending_tick: bool,
-}
-
-pub struct SlideshowTimer {
-    state: Arc<(Mutex<SlideTimerInner>, Condvar)>,
-    waker: Arc<OnceLock<UiWaker>>,
-    thread: Option<JoinHandle<()>>,
+    next_tick_at: Option<Instant>,
 }
 
 impl Default for SlideshowTimer {
@@ -62,91 +55,50 @@ impl Default for SlideshowTimer {
 
 impl SlideshowTimer {
     pub fn new() -> Self {
-        let state = Arc::new((
-            Mutex::new(SlideTimerInner {
-                shutdown: false,
-                active: false,
-                interval_secs: 3,
-                pending_tick: false,
-            }),
-            Condvar::new(),
-        ));
-        let waker = Arc::new(OnceLock::<UiWaker>::new());
-
-        let st_bg = Arc::clone(&state);
-        let wk_bg = Arc::clone(&waker);
-        let thread = std::thread::Builder::new()
-            .name("zview-slideshow".to_string())
-            .spawn(move || {
-                let (lock, cvar) = &*st_bg;
-                let mut st = lock.lock().unwrap();
-                loop {
-                    if st.shutdown {
-                        break;
-                    }
-                    if !st.active {
-                        st = cvar.wait(st).unwrap();
-                        continue;
-                    }
-                    let wait = Duration::from_secs(st.interval_secs.clamp(1, 60) as u64);
-                    let (mut g, res) = cvar.wait_timeout(st, wait).unwrap();
-                    if res.timed_out() && g.active && !g.shutdown {
-                        g.pending_tick = true;
-                        if let Some(w) = wk_bg.get() {
-                            w.wake();
-                        }
-                    }
-                    st = g;
-                }
-            })
-            .ok();
-
         Self {
-            state,
-            waker,
-            thread,
+            active: false,
+            interval_secs: 3,
+            next_tick_at: None,
         }
     }
 
-    pub fn attach_waker(&self, waker: UiWaker) {
-        let _ = self.waker.set(waker);
-    }
-
-    pub fn set_active(&self, active: bool, interval_secs: u32) {
-        let (lock, cvar) = &*self.state;
-        let mut st = lock.lock().unwrap();
-        st.active = active;
-        st.interval_secs = interval_secs.clamp(1, 60);
-        if !active {
-            st.pending_tick = false;
+    pub fn set_active(&mut self, active: bool, interval_secs: u32, ctx: &mut UiContext) {
+        self.active = active;
+        self.interval_secs = interval_secs.clamp(1, 60);
+        if active {
+            let delay = Duration::from_secs(self.interval_secs as u64);
+            self.next_tick_at = Some(Instant::now() + delay);
+            ctx.request_redraw_after(delay);
+        } else {
+            self.next_tick_at = None;
         }
-        cvar.notify_all();
     }
 
     pub fn is_active(&self) -> bool {
-        self.state.0.lock().unwrap().active
+        self.active
     }
 
-    pub fn take_tick(&self) -> bool {
-        let mut st = self.state.0.lock().unwrap();
-        if st.pending_tick {
-            st.pending_tick = false;
-            true
-        } else {
-            false
+    pub fn poll_due(&mut self, ctx: &mut UiContext) -> bool {
+        if !self.active {
+            return false;
         }
-    }
-}
-
-impl Drop for SlideshowTimer {
-    fn drop(&mut self) {
-        let (lock, cvar) = &*self.state;
-        if let Ok(mut st) = lock.lock() {
-            st.shutdown = true;
-        }
-        cvar.notify_all();
-        if let Some(h) = self.thread.take() {
-            let _ = h.join();
+        let delay = Duration::from_secs(self.interval_secs.clamp(1, 60) as u64);
+        let now = Instant::now();
+        match self.next_tick_at {
+            Some(target) if now >= target => {
+                self.next_tick_at = Some(now + delay);
+                ctx.request_redraw_after(delay);
+                true
+            }
+            Some(target) => {
+                ctx.request_redraw_after(target.saturating_duration_since(now));
+                false
+            }
+            None => {
+                self.next_tick_at = Some(now + delay);
+                ctx.request_redraw_after(delay);
+                false
+            }
         }
     }
 }
@@ -193,13 +145,15 @@ impl ZViewApp {
             }
             ACT_TOGGLE_SLIDESHOW => {
                 let next = !self.pro.slideshow.is_active();
-                self.pro.slideshow.set_active(next, self.pro.slideshow_secs);
+                self.pro
+                    .slideshow
+                    .set_active(next, self.pro.slideshow_secs, ctx);
                 let msg = if next {
                     self.tr().notice_slide_on
                 } else {
                     self.tr().notice_slide_off
                 };
-                self.set_notice(msg);
+                self.set_notice_tone(msg, StatusTone::Info, ctx);
             }
             ACT_SET_SLIDE_2S => self.set_slideshow_secs(2, ctx),
             ACT_SET_SLIDE_3S => self.set_slideshow_secs(3, ctx),
@@ -210,10 +164,10 @@ impl ZViewApp {
         true
     }
 
-    fn set_slideshow_secs(&mut self, secs: u32, ctx: &UiContext) {
+    fn set_slideshow_secs(&mut self, secs: u32, ctx: &mut UiContext) {
         self.pro.slideshow_secs = secs;
         let active = self.pro.slideshow.is_active();
-        self.pro.slideshow.set_active(active, secs);
+        self.pro.slideshow.set_active(active, secs, ctx);
         self.save_config_if_enabled(ctx);
     }
 
@@ -231,7 +185,7 @@ impl ZViewApp {
             if let Some(slot) = self.pro.compare.slot_a.take() {
                 ctx.remove_image(slot.handle);
             }
-            self.set_notice(self.tr().notice_compare_off);
+            self.set_notice_tone(self.tr().notice_compare_off, StatusTone::Info, ctx);
             return;
         }
         let Some(ref decoded) = self.viewport.current_decoded else {
@@ -251,14 +205,14 @@ impl ZViewApp {
         });
         self.pro.compare.active = true;
         self.pro.compare.split_ratio = 0.5;
-        self.set_notice(self.tr().notice_compare_on);
+        self.set_notice_tone(self.tr().notice_compare_on, StatusTone::Info, ctx);
         if self.viewport.folder_files.len() > 1 {
             self.step_folder(1, ctx);
         }
     }
 
     pub(crate) fn poll_slideshow_tick(&mut self, ctx: &mut UiContext) {
-        if self.pro.slideshow.take_tick() {
+        if self.pro.slideshow.poll_due(ctx) {
             self.step_folder(1, ctx);
         }
     }
@@ -288,6 +242,9 @@ impl ZViewApp {
             .as_ref()
             .map(|m| m.file_name.as_str())
             .unwrap_or("B");
+
+        let grip_bg = t.bg_card;
+        let grip_accent = t.primary_accent;
 
         box_el()
             .flex_1()
@@ -320,15 +277,47 @@ impl ZViewApp {
             .child(
                 box_el()
                     .absolute()
-                    .left((split_px - 6.0).max(0.0))
+                    .left((split_px - 12.0).max(0.0))
                     .top(0.0)
-                    .w(12.0)
+                    .w(24.0)
                     .h(vp.h)
                     .cursor(CursorKind::EwResize)
                     .on_drag(ACT_COMPARE_DRAG)
                     .items_center()
                     .justify_center()
-                    .child(box_el().w(2.0).h_full().bg(t.primary_accent)),
+                    .child(
+                        box_el()
+                            .absolute()
+                            .left(11.0)
+                            .top(0.0)
+                            .w(2.0)
+                            .h(vp.h)
+                            .bg(grip_accent),
+                    )
+                    .child(
+                        z_canvas(move |p| {
+                            p.circle((12.0, 12.0), 10.0, grip_bg, 1.5, grip_accent);
+                            p.triangle(
+                                (9.5, 8.5),
+                                (6.0, 12.0),
+                                (9.5, 15.5),
+                                grip_accent,
+                                0.0,
+                                Color::TRANSPARENT,
+                            );
+                            p.triangle(
+                                (14.5, 8.5),
+                                (18.0, 12.0),
+                                (14.5, 15.5),
+                                grip_accent,
+                                0.0,
+                                Color::TRANSPARENT,
+                            );
+                        })
+                        .w(24.0)
+                        .h(24.0)
+                        .hit_circle(),
+                    ),
             )
             .child(
                 row()
@@ -389,6 +378,9 @@ impl ZViewApp {
             "8x".to_string()
         };
 
+        let reticle_line = t.primary_accent.with_alpha(0.6);
+        let reticle_accent = t.primary_accent;
+
         col()
             .absolute()
             .left(left)
@@ -400,17 +392,19 @@ impl ZViewApp {
             .rounded(8.0)
             .bg(t.bg_card)
             .border(1.5, t.primary_accent)
+            .elevation_overlay(t.is_dark)
             .z_index(40)
             .child(
                 box_el()
                     .w(lens_size)
                     .h(lens_size)
                     .clip()
-                    .rounded(4.0)
+                    .rounded(6.0)
                     .bg(t.bg_primary)
                     .child(
                         image_el(handle, self.viewport.image_size.0, self.viewport.image_size.1)
                             .fill()
+                            .rounded(6.0)
                             .fit(ImageFit::ContainTight)
                             .zoom_pan(loupe_zoom, pan_x, pan_y)
                             .image_transform(xf),
@@ -418,11 +412,19 @@ impl ZViewApp {
                     .child(
                         box_el()
                             .absolute()
-                            .left(lens_size * 0.5 - 6.0)
-                            .top(lens_size * 0.5 - 6.0)
-                            .w(12.0)
-                            .h(12.0)
-                            .border(1.0, t.primary_accent),
+                            .left(0.0)
+                            .top(0.0)
+                            .w(lens_size)
+                            .h(lens_size)
+                            .custom_paint(move |p| {
+                                let mid = lens_size * 0.5;
+                                let gap = 8.0;
+                                p.line((4.0, mid), (mid - gap, mid), 1.0, reticle_line);
+                                p.line((mid + gap, mid), (lens_size - 4.0, mid), 1.0, reticle_line);
+                                p.line((mid, 4.0), (mid, mid - gap), 1.0, reticle_line);
+                                p.line((mid, mid + gap), (mid, lens_size - 4.0), 1.0, reticle_line);
+                                p.circle_stroke((mid, mid), 6.0, 1.4, reticle_accent);
+                            }),
                     ),
             )
             .child(
