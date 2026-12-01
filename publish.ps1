@@ -5,7 +5,7 @@
 [CmdletBinding()]
 param(
     [string]$Runtime = 'win-x64',
-    [string]$Version = 'v0.1.0',
+    [string]$Version = 'v2.0.0',
     [ValidateSet('Full', 'Modular')]
     [string]$Mode = 'Full'
 )

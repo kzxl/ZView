@@ -141,15 +141,15 @@ cargo test --no-default-features
 - **Full Static Edition (default, 36+ formats in 1 file, `10.06 MB` win-x64)**:
   ```powershell
   cargo build --release
-  .\publish.ps1 -Version "v0.1.0" -Mode Full
+  .\publish.ps1 -Version "v2.0.0" -Mode Full
   ```
 - **Modular Core + Lazy `ZEXT` Plugin Edition (`zview.exe` `6.57 MB` Core + `zext_codec_pro.dll` `5.39 MB` + `zext_codec_wic.dll` `107 KB` for HEIC/AVIF)**:
   ```powershell
   cargo build --release --no-default-features
-  .\publish.ps1 -Version "v0.1.0" -Mode Modular
+  .\publish.ps1 -Version "v2.0.0" -Mode Modular
   ```
   `ZextCodecHost` scans `extensions/*/manifest.json` (or `$env:ZVIEW_EXTENSIONS_DIR`) at startup with zero DLL loads, displays discovered plugin states (`Idle` / `Loaded`) in the Settings drawer (`S`), and dynamically loads plugins on demand for specialty (`SVG`, `JXL`, `RAW`, `EXR`, `PSD`) and OS-backed (`HEIC`, `HEIF`, `AVIF`, `JXR`) formats.
-Outputs `publish/zview/zview.exe` and `publish/release/ZView-v0.1.0-win-x64[-modular].zip`.
+Outputs `publish/zview/zview.exe` and `publish/release/ZView-v2.0.0-win-x64[-modular].zip`.
 
 ---
 
