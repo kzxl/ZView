@@ -45,8 +45,9 @@ Source code MUST be partitioned into four layers under `src/`:
   - Example: `ViewportContent { Empty, Loading { path }, Ready(Box<LoadedImage>), Error { message } }` instead of parallel `Option<Handle>`, `Option<String>`, and `Option<PathBuf>` fields that can drift out of sync.
 
 ### `A4` — Non-Blocking UI Thread & Bounded Workers
-- The UI thread MUST never block on disk I/O, image decoding, or full channels.
+- The UI thread MUST never block on disk I/O, image decoding, heavy histogram computation (`> 2 MP` runs on `hist_worker`), or full channels.
 - UI-to-worker channels use non-blocking coalescing (`DedicatedWorker::send_latest`); worker-to-UI channels use non-blocking drop-oldest (`ZeroSender::send_drop_oldest`) guarded by monotonic `GenerationGate` tokens.
+- Heavy files (`>= 2 MB`) emit a progressive 2-stage preview (`512px` fast-path / cached filmstrip thumbnail) while full-res decodes in the background; floating loading progress overlays delay by `150 ms` (`LOADING_OVERLAY_DELAY_MS`) to eliminate flicker on fast switches.
 - Per-frame GPU uploads are budgeted (e.g., max 4 thumbnails/frame) and continue smoothly via `UiContext::request_redraw_after(...)` + `AppEvent::Tick` rather than spawning redundant OS timer threads.
 
 ### `A5` — Panic-Free Production Code & Pragmatic Traits (`R_RUST`, `R_NEV`)

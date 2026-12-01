@@ -1,7 +1,10 @@
 use super::widgets::RgbHistogramScope;
 use crate::app::command::AppCommand;
 use crate::app::ZViewApp;
-use zero_ui::{col, row, spacer, text, z_button_ghost, z_divider_h, Element, UiContext, ZTheme};
+use zero_ui::{
+    col, row, spacer, text, z_button_ghost, z_divider_h, z_skeleton_rows, Element, UiContext,
+    ZTheme,
+};
 
 pub fn view_exif_drawer(app: &ZViewApp, ctx: &UiContext) -> Element {
     let t = &ctx.theme;
@@ -61,6 +64,11 @@ pub fn view_exif_drawer(app: &ZViewApp, ctx: &UiContext) -> Element {
                         .color(t.text_secondary),
                     ),
             )
+            .child(z_divider_h(t));
+    } else if app.viewport.ready().is_some() {
+        panel = panel
+            .child(text(s.computing_histogram).font_size(11.0).color(t.text_muted))
+            .child(z_skeleton_rows(2, t))
             .child(z_divider_h(t));
     }
 

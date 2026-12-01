@@ -6,6 +6,7 @@ use crate::engine::rename_ops::{build_batch_plan, build_single_target, execute_t
 use crate::platform::shell_menu;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Instant;
 use zero_image::{DecodedImage, ImageMetadata, PixelBuffer};
 use zero_ui::{clipboard, AppEvent, KeyCode, StatusTone, TextInputState, UiContext};
 
@@ -37,6 +38,8 @@ impl ZViewApp {
         self.viewport.watcher.clear();
         self.viewport.animation.clear(ctx);
         self.viewport.pending_load = None;
+        self.viewport.pending_load_started = None;
+        self.viewport.clear_pending_preview(ctx);
 
         let byte_len = bgra.len();
         let meta = ImageMetadata {
@@ -87,6 +90,69 @@ impl ZViewApp {
             self.ensure_histogram_computed();
         }
         self.set_notice_tone(s.notice_pasted_image, StatusTone::Success, ctx);
+    }
+
+    pub(crate) fn remove_path_from_folder(&mut self, path: &Path, ctx: &mut UiContext) {
+        self.viewport.pipeline.evict(path);
+        self.viewport.gpu_cache.remove(path, ctx);
+        self.filmstrip.thumbs.evict(path, ctx);
+
+        let pos = self.viewport.folder_files.iter().position(|p| p == path);
+        if let Some(i) = pos {
+            self.viewport.folder_files.remove(i);
+        }
+        self.rebuild_filmstrip_filter(ctx);
+
+        if self.viewport.folder_files.is_empty() {
+            self.viewport.watcher.clear();
+            self.viewport.animation.clear(ctx);
+            self.viewport.pixel_probe = None;
+            self.viewport.pending_load = None;
+            self.viewport.pending_load_started = None;
+            self.viewport.clear_pending_preview(ctx);
+            self.viewport.replace_content(ViewportContent::Empty, ctx);
+            ctx.set_title(self.tr().app_idle_title.to_string());
+        } else {
+            let next = pos.unwrap_or(0).min(self.viewport.folder_files.len() - 1);
+            self.load_folder_index(next, ctx);
+        }
+    }
+
+    pub(crate) fn rescan_current_folder(&mut self) {
+        if let Some(dir) = self.viewport.current_dir.clone() {
+            let target = self
+                .viewport
+                .current_path()
+                .map(Path::to_path_buf)
+                .unwrap_or_default();
+            self.viewport.dir_scan_pending = true;
+            self.filmstrip.thumbs.invalidate_pending();
+            self.viewport.active_dir_gen = self.viewport.pipeline.request_dir_scan(
+                dir,
+                target,
+                self.filmstrip.sort_by,
+                self.filmstrip.sort_dir,
+            );
+        }
+    }
+
+    pub(crate) fn reload_current_preserving_view(&mut self, ctx: &mut UiContext) {
+        let Some(path) = self.viewport.current_path().map(Path::to_path_buf) else {
+            return;
+        };
+        self.viewport.pipeline.evict(&path);
+        self.viewport.gpu_cache.remove(&path, ctx);
+        self.filmstrip.thumbs.evict(&path, ctx);
+        self.viewport.preserve_view_on_reload = true;
+        let gen = self
+            .viewport
+            .pipeline
+            .request_decode(path.clone(), self.right_drawer == RightDrawer::Exif);
+        self.viewport.active_generation = gen;
+        self.viewport.pending_load = Some(path);
+        self.viewport.pending_load_started = Some(Instant::now());
+        self.viewport.clear_pending_preview(ctx);
+        self.set_notice_tone(self.tr().notice_reloaded, StatusTone::Success, ctx);
     }
 
     pub(crate) fn delete_current_file(&mut self, ctx: &mut UiContext) {

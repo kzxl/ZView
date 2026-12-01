@@ -4,13 +4,14 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use zero_concurrency::{channel, DedicatedWorker, GenerationGate, WorkerMode, ZeroReceiver};
 use zero_image::{
-    decode_file, scan_directory_fast, DecodeError, DecodedImage, ImageLruCache, SortBy,
-    SortDirection,
+    compute_histogram_bgra, decode_file, decode_thumbnail, scan_directory_fast, DecodeError,
+    DecodedImage, HistogramData, ImageLruCache, PixelBuffer, SortBy, SortDirection,
 };
 use zero_ui::UiWaker;
 
 pub const DEFAULT_CACHE_CAPACITY: usize = 16;
 pub const DEFAULT_CACHE_MAX_BYTES: usize = 512 * 1024 * 1024;
+const FAST_PREVIEW_MIN_BYTES: u64 = 2 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CacheStats {
@@ -28,6 +29,18 @@ pub struct DecodeResponse {
     pub from_cache: bool,
 }
 
+pub struct PreviewResponse {
+    pub generation: u64,
+    pub path: PathBuf,
+    pub buffer: Arc<PixelBuffer>,
+}
+
+pub struct HistogramResponse {
+    pub generation: u64,
+    pub path: PathBuf,
+    pub histogram: HistogramData,
+}
+
 pub struct DirScanResponse {
     pub generation: u64,
     pub target_file: PathBuf,
@@ -43,6 +56,13 @@ struct DecodeRequest {
 struct PrefetchRequest {
     generation: u64,
     paths: Vec<PathBuf>,
+    include_histogram: bool,
+}
+
+struct HistogramRequest {
+    generation: u64,
+    path: PathBuf,
+    decoded: Arc<DecodedImage>,
 }
 
 struct DirScanRequest {
@@ -68,8 +88,11 @@ pub struct ImagePipeline {
     waker: Arc<OnceLock<UiWaker>>,
     decode_worker: DedicatedWorker<DecodeRequest>,
     prefetch_worker: DedicatedWorker<PrefetchRequest>,
+    hist_worker: DedicatedWorker<HistogramRequest>,
     dir_worker: DedicatedWorker<DirScanRequest>,
     resp_rx: ZeroReceiver<DecodeResponse>,
+    preview_rx: ZeroReceiver<PreviewResponse>,
+    hist_rx: ZeroReceiver<HistogramResponse>,
     dir_rx: ZeroReceiver<DirScanResponse>,
     #[cfg(test)]
     hits: u64,
@@ -90,6 +113,8 @@ impl ImagePipeline {
         let dir_gate = GenerationGate::new();
         let waker = Arc::new(OnceLock::<UiWaker>::new());
         let (resp_tx, resp_rx) = channel::<DecodeResponse>(64);
+        let (preview_tx, preview_rx) = channel::<PreviewResponse>(16);
+        let (hist_tx, hist_rx) = channel::<HistogramResponse>(8);
         let (dir_tx, dir_rx) = channel::<DirScanResponse>(16);
 
         let decode_cache = Arc::clone(&cache);
@@ -107,6 +132,31 @@ impl ImagePipeline {
                 let (result, from_cache) = if let Some(cached) = decode_cache.get(&req.path) {
                     (Ok(cached), true)
                 } else {
+                    let file_len = std::fs::metadata(&req.path).map(|m| m.len()).unwrap_or(0);
+                    if file_len >= FAST_PREVIEW_MIN_BYTES {
+                        let preview_buf = match decode_thumbnail(&req.path, 512) {
+                            Ok(buf) => Some(buf),
+                            Err(
+                                DecodeError::Unsupported(_) | DecodeError::NeedsPlatformCodec(_),
+                            ) => decode_zext.decode_thumbnail_fallback(&req.path, 512),
+                            Err(_) => None,
+                        };
+                        if let Some(buf) = preview_buf {
+                            if decode_gate.is_current(req.generation) {
+                                let _ = preview_tx.send_drop_oldest(PreviewResponse {
+                                    generation: req.generation,
+                                    path: req.path.clone(),
+                                    buffer: Arc::new(buf),
+                                });
+                                if let Some(w) = decode_waker.get() {
+                                    w.wake();
+                                }
+                            }
+                        }
+                    }
+                    if !decode_gate.is_current(req.generation) {
+                        return;
+                    }
                     let decoded_res = match decode_file(&req.path, true, req.include_histogram) {
                         Ok(decoded) => Ok(decoded),
                         Err(
@@ -152,17 +202,50 @@ impl ImagePipeline {
                     if prefetch_cache.get(path).is_some() {
                         continue;
                     }
-                    let decoded_opt = match decode_file(path, true, false) {
+                    let decoded_opt = match decode_file(path, true, req.include_histogram) {
                         Ok(decoded) => Some(decoded),
                         Err(
                             DecodeError::Unsupported(_) | DecodeError::NeedsPlatformCodec(_),
-                        ) => prefetch_zext.decode_file_fallback(path, false).ok(),
+                        ) => prefetch_zext
+                            .decode_file_fallback(path, req.include_histogram)
+                            .ok(),
                         Err(_) => None,
                     };
                     if let Some(decoded) = decoded_opt {
                         if prefetch_gate.is_current(req.generation) {
                             prefetch_cache.put(path.clone(), Arc::new(decoded));
                         }
+                    }
+                }
+            },
+        );
+
+        let hist_gate = gate.clone();
+        let hist_waker = Arc::clone(&waker);
+        let hist_worker = DedicatedWorker::spawn(
+            "zview-hist",
+            8,
+            WorkerMode::LatestWins,
+            move |req: HistogramRequest| {
+                if !hist_gate.is_current(req.generation) {
+                    return;
+                }
+                let buf = &req.decoded.buffer;
+                let histogram = compute_histogram_bgra(
+                    &buf.bgra_pixels,
+                    buf.width,
+                    buf.height,
+                    buf.stride,
+                    500_000,
+                );
+                if hist_gate.is_current(req.generation) {
+                    let _ = hist_tx.send_drop_oldest(HistogramResponse {
+                        generation: req.generation,
+                        path: req.path,
+                        histogram,
+                    });
+                    if let Some(w) = hist_waker.get() {
+                        w.wake();
                     }
                 }
             },
@@ -202,8 +285,11 @@ impl ImagePipeline {
             waker,
             decode_worker,
             prefetch_worker,
+            hist_worker,
             dir_worker,
             resp_rx,
+            preview_rx,
+            hist_rx,
             dir_rx,
             #[cfg(test)]
             hits: 0,
@@ -250,12 +336,22 @@ impl ImagePipeline {
         generation
     }
 
-    pub fn request_prefetch(&self, generation: u64, paths: Vec<PathBuf>) {
+    pub fn request_prefetch(&self, generation: u64, paths: Vec<PathBuf>, include_histogram: bool) {
         if !paths.is_empty() {
-            let _ = self
-                .prefetch_worker
-                .send_latest(PrefetchRequest { generation, paths });
+            let _ = self.prefetch_worker.send_latest(PrefetchRequest {
+                generation,
+                paths,
+                include_histogram,
+            });
         }
+    }
+
+    pub fn request_histogram(&self, generation: u64, path: PathBuf, decoded: Arc<DecodedImage>) {
+        let _ = self.hist_worker.send_latest(HistogramRequest {
+            generation,
+            path,
+            decoded,
+        });
     }
 
     pub fn request_dir_scan(
@@ -281,25 +377,19 @@ impl ImagePipeline {
     }
 
     pub fn poll_latest(&self) -> Option<DecodeResponse> {
-        let active_gen = self.gate.current();
-        let mut latest = None;
-        while let Ok(resp) = self.resp_rx.try_recv() {
-            if resp.generation == active_gen {
-                latest = Some(resp);
-            }
-        }
-        latest
+        drain_latest_matching(&self.resp_rx, |r| r.generation, self.gate.current())
+    }
+
+    pub fn poll_preview(&self) -> Option<PreviewResponse> {
+        drain_latest_matching(&self.preview_rx, |r| r.generation, self.gate.current())
+    }
+
+    pub fn poll_histogram(&self) -> Option<HistogramResponse> {
+        drain_latest_matching(&self.hist_rx, |r| r.generation, self.gate.current())
     }
 
     pub fn poll_dir_scan(&self) -> Option<DirScanResponse> {
-        let active_gen = self.dir_gate.current();
-        let mut latest = None;
-        while let Ok(resp) = self.dir_rx.try_recv() {
-            if resp.generation == active_gen {
-                latest = Some(resp);
-            }
-        }
-        latest
+        drain_latest_matching(&self.dir_rx, |r| r.generation, self.dir_gate.current())
     }
 
     pub fn wait_for_generation(&self, generation: u64, timeout: Duration) -> Option<DecodeResponse> {
@@ -341,4 +431,18 @@ impl ImagePipeline {
             hits: self.hits,
         }
     }
+}
+
+fn drain_latest_matching<T>(
+    rx: &ZeroReceiver<T>,
+    get_gen: impl Fn(&T) -> u64,
+    active: u64,
+) -> Option<T> {
+    let mut latest = None;
+    while let Ok(item) = rx.try_recv() {
+        if get_gen(&item) == active {
+            latest = Some(item);
+        }
+    }
+    latest
 }

@@ -2,23 +2,48 @@ use super::widgets::{CompareDividerGrip, LoupeReticle};
 use crate::app::command::AppCommand;
 use crate::app::state::{LoadedImage, ViewportContent};
 use crate::app::ZViewApp;
+use std::path::Path;
 use zero_ui::{
     box_el, col, compute_image_rect, image_el, row, spacer, text, z_badge, z_button_ghost,
-    z_error_state, z_skeleton_rows, CardStyle, CursorKind, Element, ImageFit, ImageHandle,
-    UiContext, ZButton, ZCard, ZIcon,
+    z_error_state, z_progress_bar, z_skeleton_rows, CardStyle, CursorKind, Element, ImageFit,
+    ImageHandle, StatusTone, UiContext, ZButton, ZCard, ZIcon, ZTheme,
 };
 
 pub fn view_viewport(app: &ZViewApp, ctx: &UiContext) -> Element {
     let t = &ctx.theme;
     let s = app.tr();
+    let compare_active = app.pro.compare.active && app.pro.compare.slot_a.is_some();
+    let loading_pill = app
+        .viewport
+        .loading_overlay_info()
+        .map(|(p, secs)| (p, secs, app.viewport.pending_preview.is_some()));
+
+    if !compare_active {
+        if let Some(ref preview) = app.viewport.pending_preview {
+            let mut root = box_el()
+                .flex_1()
+                .h_full()
+                .clip()
+                .bg(t.bg_primary)
+                .child(
+                    image_el(preview.handle, preview.size.0, preview.size.1)
+                        .fill()
+                        .image_transform(app.effective_transform()),
+                );
+            if let Some((p, secs, is_prev)) = loading_pill {
+                root = root.child(view_loading_pill(p, secs, is_prev, app, t));
+            }
+            return root;
+        }
+    }
 
     match &app.viewport.content {
         ViewportContent::Ready(ready) => {
-            if app.pro.compare.active && app.pro.compare.slot_a.is_some() {
+            if compare_active {
                 return view_compare_overlay(app, ready, ctx);
             }
             let show_loupe = app.pro.loupe_open && app.viewport.pixel_probe.is_some();
-            box_el()
+            let mut root = box_el()
                 .flex_1()
                 .h_full()
                 .clip()
@@ -29,7 +54,11 @@ pub fn view_viewport(app: &ZViewApp, ctx: &UiContext) -> Element {
                         .zoom_pan(app.viewport.zoom, app.viewport.pan.0, app.viewport.pan.1)
                         .image_transform(app.effective_transform()),
                 )
-                .when(show_loupe, |b| b.child(view_loupe_overlay(app, ready.handle, ctx)))
+                .when(show_loupe, |b| b.child(view_loupe_overlay(app, ready.handle, ctx)));
+            if let Some((p, secs, is_prev)) = loading_pill {
+                root = root.child(view_loading_pill(p, secs, is_prev, app, t));
+            }
+            root
         }
         ViewportContent::Loading { path } => {
             let name = path
@@ -37,10 +66,24 @@ pub fn view_viewport(app: &ZViewApp, ctx: &UiContext) -> Element {
                 .and_then(|n| n.to_str())
                 .unwrap_or("image");
             let title = format!("{} {name}...", s.decoding_prefix);
+            let elapsed_secs = app
+                .viewport
+                .pending_load_started
+                .map(|st| st.elapsed().as_secs_f32())
+                .unwrap_or(0.0);
+            let ratio = ((elapsed_secs * 0.6) % 0.8) + 0.15;
             let card = ZCard::new(t)
                 .style(CardStyle::elevated(t))
                 .title(&title)
                 .subtitle(s.decoding_sub)
+                .child(
+                    z_progress_bar(
+                        &format!("{elapsed_secs:.1}s"),
+                        ratio,
+                        StatusTone::Info,
+                        t,
+                    ),
+                )
                 .child(z_skeleton_rows(2, t))
                 .build()
                 .w(380.0);
@@ -87,6 +130,44 @@ pub fn view_viewport(app: &ZViewApp, ctx: &UiContext) -> Element {
                 .child(empty_card)
         }
     }
+}
+
+fn view_loading_pill(
+    path: &Path,
+    elapsed_secs: f32,
+    is_preview: bool,
+    app: &ZViewApp,
+    t: &ZTheme,
+) -> Element {
+    let s = app.tr();
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("image");
+    let label = if is_preview {
+        format!("{name} · {}", s.loading_full_res)
+    } else {
+        format!("{} {name}...", s.decoding_prefix)
+    };
+    let ratio = ((elapsed_secs * 0.55) % 0.85) + 0.12;
+    row()
+        .absolute()
+        .top(14.0)
+        .left(0.0)
+        .right(0.0)
+        .justify_center()
+        .child(
+            col()
+                .w(320.0)
+                .p(8.0)
+                .gap(4.0)
+                .rounded(t.radius_md)
+                .bg(t.bg_card)
+                .border(1.0, t.border_default)
+                .child(z_progress_bar(
+                    &format!("{label} ({elapsed_secs:.1}s)"),
+                    ratio,
+                    StatusTone::Info,
+                    t,
+                )),
+        )
 }
 
 fn view_compare_overlay(app: &ZViewApp, ready: &LoadedImage, ctx: &UiContext) -> Element {

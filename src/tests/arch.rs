@@ -251,3 +251,43 @@ fn zext_codec_host_discovers_lazily_and_handles_missing_plugin() {
     assert!(!list[0].loaded);
     let _ = std::fs::remove_dir_all(&ext_root);
 }
+
+#[test]
+fn loading_overlay_delays_until_threshold_to_avoid_flicker() {
+    let mut app = ZViewApp::new(None);
+    app.viewport.pending_load = Some(Path::new("heavy.raw").to_path_buf());
+    app.viewport.pending_load_started = Some(std::time::Instant::now());
+    assert!(app.viewport.loading_overlay_info().is_none());
+
+    app.viewport.pending_load_started =
+        Some(std::time::Instant::now() - std::time::Duration::from_millis(200));
+    let (p, secs) = app
+        .viewport
+        .loading_overlay_info()
+        .expect("loading overlay must show after threshold");
+    assert_eq!(p, Path::new("heavy.raw"));
+    assert!(secs >= 0.15);
+}
+
+#[test]
+fn progressive_preview_reuses_thumb_and_cleans_ephemeral_handle() {
+    let mut app = ZViewApp::new(None);
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    let dummy_handle = ctx.upload_buffer_arc(std::sync::Arc::new(zero_image::PixelBuffer {
+        width: 2,
+        height: 2,
+        stride: 8,
+        bgra_pixels: vec![255u8; 16],
+    }));
+    app.viewport.set_pending_preview(
+        crate::app::state::PendingPreview {
+            handle: dummy_handle,
+            size: (2, 2),
+            ephemeral: true,
+        },
+        &mut ctx,
+    );
+    assert!(app.viewport.pending_preview.is_some());
+    app.viewport.clear_pending_preview(&mut ctx);
+    assert!(app.viewport.pending_preview.is_none());
+}

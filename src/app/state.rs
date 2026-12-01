@@ -105,6 +105,14 @@ pub struct LoadedImage {
     pub ephemeral: bool,
 }
 
+pub const LOADING_OVERLAY_DELAY_MS: u64 = 150;
+
+pub struct PendingPreview {
+    pub handle: ImageHandle,
+    pub size: (u32, u32),
+    pub ephemeral: bool,
+}
+
 #[derive(Default)]
 pub enum ViewportContent {
     #[default]
@@ -121,6 +129,8 @@ pub enum ViewportContent {
 pub struct ViewportState {
     pub content: ViewportContent,
     pub pending_load: Option<PathBuf>,
+    pub pending_load_started: Option<Instant>,
+    pub pending_preview: Option<PendingPreview>,
     pub active_generation: u64,
     pub active_dir_gen: u64,
     pub dir_scan_pending: bool,
@@ -147,6 +157,8 @@ impl Default for ViewportState {
         Self {
             content: ViewportContent::Empty,
             pending_load: None,
+            pending_load_started: None,
+            pending_preview: None,
             active_generation: 0,
             active_dir_gen: 0,
             dir_scan_pending: false,
@@ -215,6 +227,30 @@ impl ViewportState {
             if prev.ephemeral {
                 ctx.remove_image(prev.handle);
             }
+        }
+    }
+
+    pub fn set_pending_preview(&mut self, preview: PendingPreview, ctx: &mut UiContext) {
+        self.clear_pending_preview(ctx);
+        self.pending_preview = Some(preview);
+    }
+
+    pub fn clear_pending_preview(&mut self, ctx: &mut UiContext) {
+        if let Some(prev) = self.pending_preview.take() {
+            if prev.ephemeral {
+                ctx.remove_image(prev.handle);
+            }
+        }
+    }
+
+    pub fn loading_overlay_info(&self) -> Option<(&Path, f32)> {
+        let path = self.pending_load.as_deref()?;
+        let started = self.pending_load_started?;
+        let elapsed = started.elapsed();
+        if elapsed.as_millis() >= u128::from(LOADING_OVERLAY_DELAY_MS) {
+            Some((path, elapsed.as_secs_f32()))
+        } else {
+            None
         }
     }
 }

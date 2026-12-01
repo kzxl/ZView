@@ -1,4 +1,6 @@
-use super::state::{LoadedImage, RightDrawer, ViewportContent};
+use super::state::{
+    LoadedImage, PendingPreview, RightDrawer, ViewportContent, LOADING_OVERLAY_DELAY_MS,
+};
 use super::ZViewApp;
 use crate::engine::gpu_cache::LoadSource;
 use crate::engine::image_pipeline::{normalize_path_key, DecodeResponse, DirScanResponse};
@@ -112,6 +114,8 @@ impl ZViewApp {
                 ctx,
             );
             self.viewport.pending_load = None;
+            self.viewport.pending_load_started = None;
+            self.viewport.clear_pending_preview(ctx);
             self.viewport.active_generation = self.viewport.pipeline.current_generation();
             self.schedule_neighbor_prefetch();
             return;
@@ -124,6 +128,20 @@ impl ZViewApp {
             .request_decode(path.to_path_buf(), include_hist);
         self.viewport.active_generation = gen;
         self.viewport.pending_load = Some(path.to_path_buf());
+        self.viewport.pending_load_started = Some(Instant::now());
+        if let Some((handle, size)) = self.filmstrip.thumbs.peek_handle(path) {
+            self.viewport.set_pending_preview(
+                PendingPreview {
+                    handle,
+                    size,
+                    ephemeral: false,
+                },
+                ctx,
+            );
+        } else {
+            self.viewport.clear_pending_preview(ctx);
+        }
+        ctx.request_redraw_after(Duration::from_millis(LOADING_OVERLAY_DELAY_MS + 10));
         if self.viewport.ready().is_none() {
             self.viewport.replace_content(
                 ViewportContent::Loading {
@@ -151,9 +169,11 @@ impl ZViewApp {
                 neighbors.push(candidate.clone());
             }
         }
-        self.viewport
-            .pipeline
-            .request_prefetch(self.viewport.active_generation, neighbors);
+        self.viewport.pipeline.request_prefetch(
+            self.viewport.active_generation,
+            neighbors,
+            self.right_drawer == RightDrawer::Exif,
+        );
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -199,6 +219,8 @@ impl ZViewApp {
 
     fn apply_decode_response(&mut self, resp: DecodeResponse, ctx: &mut UiContext) {
         self.viewport.pending_load = None;
+        self.viewport.pending_load_started = None;
+        self.viewport.clear_pending_preview(ctx);
         match resp.result {
             Ok(decoded) => {
                 let (handle, size, vram_hit) =
@@ -259,8 +281,29 @@ impl ZViewApp {
     }
 
     pub(crate) fn poll_async_results(&mut self, ctx: &mut UiContext) {
+        if let Some(prev) = self.viewport.pipeline.poll_preview() {
+            if self.viewport.pending_load.as_ref() == Some(&prev.path) {
+                let size = (prev.buffer.width, prev.buffer.height);
+                let handle = ctx.upload_buffer_arc(prev.buffer);
+                self.viewport.set_pending_preview(
+                    PendingPreview {
+                        handle,
+                        size,
+                        ephemeral: true,
+                    },
+                    ctx,
+                );
+            }
+        }
         if let Some(resp) = self.viewport.pipeline.poll_latest() {
             self.apply_decode_response(resp, ctx);
+        }
+        if let Some(hist) = self.viewport.pipeline.poll_histogram() {
+            if let Some(ready) = self.viewport.ready_mut() {
+                if ready.path.as_ref() == Some(&hist.path) {
+                    ready.histogram = Some(hist.histogram);
+                }
+            }
         }
         if let Some(dir_resp) = self.viewport.pipeline.poll_dir_scan() {
             self.apply_dir_scan_response(dir_resp, ctx);
@@ -279,6 +322,11 @@ impl ZViewApp {
         if self.pro.slideshow.poll_due(ctx) {
             self.step_folder(1, ctx);
         }
+        if let Some(started) = self.viewport.pending_load_started {
+            if started.elapsed() >= Duration::from_millis(LOADING_OVERLAY_DELAY_MS) {
+                ctx.request_redraw_after(Duration::from_millis(120));
+            }
+        }
         self.filmstrip.thumbs.poll_uploads(ctx);
     }
 
@@ -292,6 +340,8 @@ impl ZViewApp {
                 self.apply_decode_response(resp, ctx);
             }
             self.viewport.pending_load = None;
+            self.viewport.pending_load_started = None;
+            self.viewport.clear_pending_preview(ctx);
         }
         if self.viewport.dir_scan_pending {
             if let Some(dir_resp) = self
@@ -314,54 +364,30 @@ impl ZViewApp {
             return;
         }
         let buf = &ready.decoded.buffer;
-        ready.histogram = Some(compute_histogram_bgra(
-            &buf.bgra_pixels,
-            buf.width,
-            buf.height,
-            buf.stride,
-            500_000,
-        ));
-    }
-
-    pub(crate) fn remove_path_from_folder(&mut self, path: &Path, ctx: &mut UiContext) {
-        self.viewport.pipeline.evict(path);
-        self.viewport.gpu_cache.remove(path, ctx);
-        self.filmstrip.thumbs.evict(path, ctx);
-
-        let pos = self.viewport.folder_files.iter().position(|p| p == path);
-        if let Some(i) = pos {
-            self.viewport.folder_files.remove(i);
-        }
-        self.rebuild_filmstrip_filter(ctx);
-
-        if self.viewport.folder_files.is_empty() {
-            self.viewport.watcher.clear();
-            self.viewport.animation.clear(ctx);
-            self.viewport.pixel_probe = None;
-            self.viewport.pending_load = None;
-            self.viewport.replace_content(ViewportContent::Empty, ctx);
-            ctx.set_title(self.tr().app_idle_title.to_string());
-        } else {
-            let next = pos.unwrap_or(0).min(self.viewport.folder_files.len() - 1);
-            self.load_folder_index(next, ctx);
-        }
-    }
-
-    pub(crate) fn rescan_current_folder(&mut self) {
-        if let Some(dir) = self.viewport.current_dir.clone() {
-            let target = self
-                .viewport
-                .current_path()
-                .map(Path::to_path_buf)
-                .unwrap_or_default();
-            self.viewport.dir_scan_pending = true;
-            self.filmstrip.thumbs.invalidate_pending();
-            self.viewport.active_dir_gen = self.viewport.pipeline.request_dir_scan(
-                dir,
-                target,
-                self.filmstrip.sort_by,
-                self.filmstrip.sort_dir,
+        let pixel_count = (buf.width as u64).saturating_mul(buf.height as u64);
+        if pixel_count <= 2_000_000 {
+            ready.histogram = Some(compute_histogram_bgra(
+                &buf.bgra_pixels,
+                buf.width,
+                buf.height,
+                buf.stride,
+                500_000,
+            ));
+        } else if let Some(path) = ready.path.clone() {
+            let decoded = Arc::clone(&ready.decoded);
+            self.viewport.pipeline.request_histogram(
+                self.viewport.active_generation,
+                path,
+                decoded,
             );
+        } else {
+            ready.histogram = Some(compute_histogram_bgra(
+                &buf.bgra_pixels,
+                buf.width,
+                buf.height,
+                buf.stride,
+                500_000,
+            ));
         }
     }
 
@@ -381,22 +407,5 @@ impl ZViewApp {
         self.viewport.folder_index = idx;
         self.load_single_file(&path, ctx);
         self.sync_filmstrip_to_active(ctx);
-    }
-
-    pub(crate) fn reload_current_preserving_view(&mut self, ctx: &mut UiContext) {
-        let Some(path) = self.viewport.current_path().map(Path::to_path_buf) else {
-            return;
-        };
-        self.viewport.pipeline.evict(&path);
-        self.viewport.gpu_cache.remove(&path, ctx);
-        self.filmstrip.thumbs.evict(&path, ctx);
-        self.viewport.preserve_view_on_reload = true;
-        let gen = self
-            .viewport
-            .pipeline
-            .request_decode(path.clone(), self.right_drawer == RightDrawer::Exif);
-        self.viewport.active_generation = gen;
-        self.viewport.pending_load = Some(path);
-        self.set_notice_tone(self.tr().notice_reloaded, StatusTone::Success, ctx);
     }
 }
