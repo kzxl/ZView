@@ -13,13 +13,33 @@ keywords = ["image-viewer", "zeroui", "zero-image", "zerorust", "zeroapps"]
 name = "zview"
 path = "src/main.rs"
 
+[features]
+default = ["formats-all"]
+formats-all = ["zero-image/formats-all"]
+formats-extra = ["zero-image/formats-extra"]
+format-svg = ["zero-image/format-svg"]
+format-raw = ["zero-image/format-raw"]
+format-jxl = ["zero-image/format-jxl"]
+format-exr = ["zero-image/format-exr"]
+format-psd = ["zero-image/format-psd"]
+
 [dependencies]
 zero-ui = { path = "../../ZeroRust/crates/ui/zero-ui" }
-zero-image = { path = "../../ZeroRust/crates/media/zero-image" }
+zero-image = { path = "../../ZeroRust/crates/media/zero-image", default-features = false, features = ["formats-core"] }
 zero-concurrency = { path = "../../ZeroRust/crates/industrial/zero-concurrency" }
 
 [profile.release]
-opt-level = 3
-lto = "thin"
+opt-level = "s"
+lto = true
 codegen-units = 1
+panic = "abort"
 strip = true
+
+[profile.release.package.zero-simd]
+opt-level = 3
+
+[profile.release.package.zero-image]
+opt-level = 3
+
+[profile.release.package.fast_image_resize]
+opt-level = 3

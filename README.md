@@ -58,41 +58,60 @@
 
 ---
 
-## Project Structure
+## Project Structure (4-Layer MVU Architecture)
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and `.project-rule.md` for full architectural invariants (`A1`–`A6`).
 
 ```text
 ZView/
-├── .project-rule.md        # Project rules and architecture metadata
-├── Cargo.toml              # Rust package manifest (zero-ui + zero-image + zero-concurrency)
-├── publish.ps1             # Release build and ZIP packaging script
-├── assets/
-│   ├── app.ico             # Application icon
-│   └── app.png             # Application icon PNG
+├── .project-rule.md            # Project rules & R_RUST constraints
+├── Cargo.toml                  # Feature-gated dependencies & lean LTO release profile
+├── publish.ps1                 # Release build and ZIP packaging script
+├── docs/ARCHITECTURE.md        # ZeroApps Rust desktop MVU architecture standard
+├── assets/                     # Application icons (app.ico, app.png)
 └── src/
-    ├── main.rs             # ZViewApp state machine, event loop, CLI entry point
-    ├── config.rs           # Zero-dependency configuration persistence
-    ├── i18n.rs             # Static localization engine & English table
-    ├── i18n_locales.rs     # Vietnamese and Japanese localization tables
-    ├── settings_drawer.rs  # Right-hand Settings drawer (language, theme, display, shell)
-    ├── media_ops.rs        # Clipboard image, Recycle Bin delete, folder navigation & reload
-    ├── file_watcher.rs     # Background file-change watcher for live auto-reload
-    ├── animation_player.rs # Multi-frame GIF/WebP decoder & timer playback engine
-    ├── pro_suite.rs        # GPU channel isolation, 8x Loupe, Compare A/B & Slideshow
-    ├── rename_modal.rs     # Single file & collision-safe batch rename modal
-    ├── keybindings.rs      # Global keyboard shortcut dispatcher
-    ├── context_menu.rs     # In-app right-click floating context menu
-    ├── shell_menu.rs       # Windows HKCU Explorer context menu & file reveal
-    ├── image_pipeline.rs   # Async decode, neighbor prefetch, and dir scan workers
-    ├── thumbnail_engine.rs # WorkStealingPool parallel 128px thumbnail generator
-    ├── gpu_cache.rs        # VRAM GpuTextureCache with LRU eviction
-    ├── forensics.rs        # Zoom-to-cursor, 1:1 scale, O(1) color probe, lazy histogram
-    ├── viewport.rs         # Viewport state, cache lookup, and image canvas rendering
-    ├── filmstrip.rs        # Virtualized bottom filmstrip carousel & filename filter
-    ├── titlebar.rs         # Top title bar with theme & inspector toggles
-    ├── toolbar.rs          # Action toolbar (navigation, zoom, GPU transforms, drawers)
-    ├── exif_drawer.rs      # Luminance histogram and EXIF metadata side drawer
-    ├── statusbar.rs        # Load telemetry, RGB/Hex probe, RAM/GPU cache & FPS bar
-    └── tests.rs            # Unit & integration test suite
+    ├── main.rs                 # Panic-free crate denies, CLI/smoke-test bootstrap
+    ├── platform/               # Layer 1: Pure OS, config & localization
+    │   ├── config.rs           # AppConfig & ThumbFitMode persistence
+    │   ├── i18n.rs             # Static Strings table & English locale
+    │   ├── i18n_locales.rs     # Vietnamese & Japanese locales
+    │   └── shell_menu.rs       # Windows HKCU Explorer menu, Reveal & Recycle Bin
+    ├── engine/                 # Layer 2: Non-blocking workers, caches & math
+    │   ├── image_pipeline.rs   # Async decode, prefetch & dir scan workers + RAM cache
+    │   ├── thumbnail_engine.rs # WorkStealingPool parallel 128px thumbnailer
+    │   ├── gpu_cache.rs        # VRAM GpuTextureCache with byte-budgeted LRU
+    │   ├── animation_player.rs # Multi-frame GIF/WebP decoder & timer playback
+    │   ├── file_watcher.rs     # Background file-change watcher
+    │   ├── slideshow.rs        # Auto-advance slideshow controller
+    │   ├── rename_ops.rs       # Single/batch two-phase rename engine
+    │   └── forensics.rs        # Zoom-to-cursor, 1:1 scale & O(1) color probe math
+    ├── app/                    # Layer 3: Unidirectional MVU state & dispatch
+    │   ├── command.rs          # Bijective typed enum AppCommand <-> ActionId
+    │   ├── state.rs            # Algebraic state ADTs (RightDrawer, ActiveOverlay, ViewportContent)
+    │   ├── keybindings.rs      # Pure keymap (KeyCode, Modifiers) -> Option<AppCommand>
+    │   ├── mod.rs              # ZViewApp struct & ZApplication implementation
+    │   ├── update.rs           # Central AppCommand dispatcher
+    │   ├── update_media.rs     # Async result polling, stepping & reload
+    │   ├── update_filmstrip.rs # Filmstrip paging, filtering & thumbnail requests
+    │   └── update_ops.rs       # Clipboard copy/paste, Recycle Bin delete & rename flows
+    ├── ui/                     # Layer 4: Pure views (&ZViewApp, &UiContext) -> Element
+    │   ├── mod.rs              # Top-level view_app composition
+    │   ├── widgets.rs          # Reusable ZWidget GPU vector components
+    │   ├── titlebar.rs         # Frameless title bar
+    │   ├── toolbar.rs          # Main action toolbar
+    │   ├── viewport.rs         # Image surface, loupe & compare A/B split view
+    │   ├── filmstrip.rs        # Virtualized thumbnail strip & filter bar
+    │   ├── exif_drawer.rs      # EXIF metadata & RgbHistogramScope drawer
+    │   ├── settings_drawer.rs  # Settings drawer
+    │   ├── context_menu.rs     # Right-click context menu overlay
+    │   ├── rename_modal.rs     # Single/batch rename modal overlay
+    │   └── statusbar.rs        # Load source, pixel probe, RAM/GPU cache & FPS bar
+    └── tests/                  # Unit, invariant & headless UI smoke-test suite
+        ├── mod.rs              # Core viewer, pipeline & filmstrip tests
+        ├── arch.rs             # AppCommand bijection, ADT exclusion & ZWidget tests
+        ├── i18n.rs             # Localization & Settings drawer tests
+        ├── media.rs            # Clipboard, Recycle Bin, animation & watcher tests
+        └── pro.rs              # Pro workstation, rename & stepping tests
 ```
 
 ---
@@ -112,14 +131,23 @@ cargo run -- --smoke-test assets/app.png
 
 ### Lint & Unit Tests
 ```bash
-cargo clippy --all-targets -- -D warnings
+cargo clippy --no-deps --all-targets -- -D warnings
 cargo test
+cargo test --no-default-features
 ```
 
-### Package Release Build
-```powershell
-.\publish.ps1 -Version "v0.1.0"
-```
+### Release Builds (Full vs Slim Core)
+- **Full Edition (default, 36+ formats, ~10.06 MB win-x64)**:
+  ```powershell
+  cargo build --release
+  .\publish.ps1 -Version "v0.1.0"
+  ```
+- **Slim Core Edition (`formats-core`: PNG/JPEG/WebP/GIF/BMP/ICO/TIFF + EXIF/RAW JPEG preview, ~6.48 MB win-x64)**:
+  ```powershell
+  cargo build --release --no-default-features
+  # Opt in individual codecs as needed:
+  cargo build --release --no-default-features --features "format-svg,format-jxl"
+  ```
 Outputs `publish/zview/zview.exe` and `publish/release/ZView-v0.1.0-win-x64.zip`.
 
 ---
