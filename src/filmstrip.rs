@@ -1,9 +1,11 @@
+use crate::context_menu::{ACT_CYCLE_SORT, ACT_CYCLE_THUMB_FIT, ACT_TOGGLE_SORT_DIR};
 use crate::thumbnail_engine::ThumbnailEngine;
 use crate::ZViewApp;
 use std::path::PathBuf;
+use zero_image::{SortBy, SortDirection};
 use zero_ui::{
     box_el, col, image_el, row, spacer, text, z_badge, z_button_ghost, z_text_input_state,
-    Element, TextInputState, UiContext,
+    Element, ImageFit, TextInputState, UiContext,
 };
 
 pub const FILMSTRIP_HEIGHT: f32 = 104.0;
@@ -16,13 +18,72 @@ pub const ACT_FILMSTRIP_PAGE_NEXT: u64 = 19;
 pub const ACT_FILTER_CLEAR: u64 = 20;
 pub const ACT_FILMSTRIP_BASE: u64 = 10_000;
 
-#[derive(Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ThumbFitMode {
+    #[default]
+    Fill,
+    Fit,
+    Strip,
+}
+
+impl ThumbFitMode {
+    pub fn cycle(self) -> Self {
+        match self {
+            Self::Fill => Self::Fit,
+            Self::Fit => Self::Strip,
+            Self::Strip => Self::Fill,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Fill => "Thumb: Fill",
+            Self::Fit => "Thumb: Fit",
+            Self::Strip => "Thumb: Strip",
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Fill => "fill",
+            Self::Fit => "fit",
+            Self::Strip => "strip",
+        }
+    }
+
+    pub fn from_str_lossy(s: &str) -> Self {
+        match s {
+            "fit" => Self::Fit,
+            "strip" => Self::Strip,
+            _ => Self::Fill,
+        }
+    }
+}
+
 pub struct FilmstripState {
     pub open: bool,
     pub filter_input: TextInputState,
     pub filtered_indices: Vec<usize>,
     pub scroll_offset: usize,
+    pub thumb_fit: ThumbFitMode,
+    pub sort_by: SortBy,
+    pub sort_dir: SortDirection,
     pub thumbs: ThumbnailEngine,
+}
+
+impl Default for FilmstripState {
+    fn default() -> Self {
+        Self {
+            open: false,
+            filter_input: TextInputState::default(),
+            filtered_indices: Vec::new(),
+            scroll_offset: 0,
+            thumb_fit: ThumbFitMode::Fill,
+            sort_by: SortBy::Name,
+            sort_dir: SortDirection::Ascending,
+            thumbs: ThumbnailEngine::default(),
+        }
+    }
 }
 
 impl ZViewApp {
@@ -122,13 +183,22 @@ impl ZViewApp {
         } else {
             format!("{matched}/{total_files} matched")
         };
-        let thumb_badge = format!("Thumbs: {}", self.filmstrip.thumbs.cached_count());
+        let sort_label = match self.filmstrip.sort_by {
+            SortBy::Name => "Sort: Name",
+            SortBy::DateModified => "Sort: Date",
+            SortBy::FileSize => "Sort: Size",
+            SortBy::Extension => "Sort: Ext",
+        };
+        let dir_label = match self.filmstrip.sort_dir {
+            SortDirection::Ascending => "Asc",
+            SortDirection::Descending => "Desc",
+        };
 
         let header = row()
             .w_full()
             .h(30.0)
             .px(10.0)
-            .gap(8.0)
+            .gap(6.0)
             .items_center()
             .child(
                 z_text_input_state(
@@ -137,13 +207,19 @@ impl ZViewApp {
                     ACT_FILTER_INPUT,
                     t,
                 )
-                .w(220.0),
+                .w(200.0),
             )
             .when(!self.filmstrip.filter_input.value.is_empty(), |r| {
                 r.child(z_button_ghost("Clear", ACT_FILTER_CLEAR, t))
             })
             .child(z_badge(&count_badge, t.bg_input, t.text_primary))
-            .child(z_badge(&thumb_badge, t.bg_input, t.primary_accent))
+            .child(z_button_ghost(
+                self.filmstrip.thumb_fit.label(),
+                ACT_CYCLE_THUMB_FIT,
+                t,
+            ))
+            .child(z_button_ghost(sort_label, ACT_CYCLE_SORT, t))
+            .child(z_button_ghost(dir_label, ACT_TOGGLE_SORT_DIR, t))
             .child(spacer())
             .child(z_button_ghost("<", ACT_FILMSTRIP_PAGE_PREV, t))
             .child(z_button_ghost(">", ACT_FILMSTRIP_PAGE_NEXT, t))
@@ -207,20 +283,35 @@ impl ZViewApp {
                 .file_name()
                 .and_then(|n| n.to_str())
                 .unwrap_or("image");
-            let label = truncate_label(raw_name, 11);
 
-            let preview = if let Some((handle, (tw, th))) = self.filmstrip.thumbs.peek_handle(path)
-            {
+            let thumb = self.filmstrip.thumbs.peek_handle(path);
+            let preview_w = match self.filmstrip.thumb_fit {
+                ThumbFitMode::Fill | ThumbFitMode::Fit => 72.0,
+                ThumbFitMode::Strip => match thumb {
+                    Some((_, (tw, th))) if th > 0 => {
+                        (44.0 * (tw as f32 / th as f32)).clamp(36.0, 128.0)
+                    }
+                    _ => 72.0,
+                },
+            };
+            let tile_w = preview_w + 8.0;
+            let label = truncate_label(raw_name, ((preview_w / 6.4) as usize).max(6));
+            let fit_mode = match self.filmstrip.thumb_fit {
+                ThumbFitMode::Fill => ImageFit::Cover,
+                ThumbFitMode::Fit | ThumbFitMode::Strip => ImageFit::ContainTight,
+            };
+
+            let preview = if let Some((handle, (tw, th))) = thumb {
                 box_el()
-                    .w(72.0)
+                    .w(preview_w)
                     .h(44.0)
                     .clip()
                     .rounded(4.0)
                     .bg(t.bg_primary)
-                    .child(image_el(handle, tw, th).fill())
+                    .child(image_el(handle, tw, th).fill().fit(fit_mode))
             } else {
                 box_el()
-                    .w(72.0)
+                    .w(preview_w)
                     .h(44.0)
                     .rounded(4.0)
                     .bg(t.bg_input)
@@ -235,7 +326,7 @@ impl ZViewApp {
             };
 
             let tile = col()
-                .w(80.0)
+                .w(tile_w)
                 .h(66.0)
                 .p(3.0)
                 .gap(2.0)

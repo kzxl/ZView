@@ -13,8 +13,9 @@
 - **GPU Rendering (`zero-ui`)**: `winit` + `wgpu` SDF renderer + `taffy` layout + `cosmic-text` typography with Obsidian Dark and Clean Light themes, event-driven `UiWaker` wakeups, zero-copy `Arc` GPU uploads, live UI inspector toggle (`F12`), and frame telemetry status bar.
 - **Multi-Format Image Decoding (`zero-image`)**: Pure-Rust decoding across 36+ formats (PNG, JPEG, WebP, JXL, SVG, PSD, RAW/DNG, DDS, EXR, HDR, QOI, TIFF, GIF, BMP, ICO, TGA, PNM, etc.) with EXIF metadata parsing and parallel row-stripe luminance histogram analysis.
 - **Dual-Tier Caching & Lock-Free Concurrency (`zero-concurrency`)**: First-Frame-First asynchronous decoding and fast directory scanning (`scan_directory_fast`) via `DedicatedWorker` (`LatestWins`) + `GenerationGate`, backed by a `zero-image` RAM `ImageLruCache` (parallel neighbor prefetch) and a VRAM `GpuTextureCache` for zero-upload flips.
-- **GPU Shader Transforms & Forensic Inspection**: Zero-cost WGSL rotation (`90° CW/CCW`), horizontal/vertical flip, automatic Nearest texel snapping (`>=400%`), sub-pixel grid overlay (`>=800%` or `G`), zoom-to-cursor, real `1:1` pixel scale (`1`), `O(1)` live RGB/Hex color probe, and lazy histogram computation.
-- **Virtualized Filmstrip & Parallel Thumbnail Engine**: Bottom filmstrip (`B`) with instant filename filter (`Ctrl+F` / `/`) and parallel 128px thumbnail decoding via `WorkStealingPool` + `zero_image::decode_thumbnail`.
+- **GPU Shader Transforms & Forensic Inspection**: Zero-cost WGSL rotation (`90° CW/CCW`), horizontal/vertical flip, automatic Nearest texel snapping (`>=400%`), sub-pixel grid overlay (`>=800%` or `G`), alpha checkerboard backdrop (`A`), zoom-to-cursor, real `1:1` pixel scale (`1`), `O(1)` live RGB/Hex color probe, and lazy histogram computation.
+- **Virtualized Filmstrip & Parallel Thumbnail Engine**: Bottom filmstrip (`B`) with **`Fill` / `Fit` / `Strip`** thumbnail sizing, `SortBy` + direction controls (`Name`, `Date`, `Size`, `Ext`), instant filename filter (`Ctrl+F` / `/`), and parallel 128px thumbnail decoding via `WorkStealingPool`.
+- **Dual Context Menus, Fullscreen & Persistent Config**: In-app right-click context menu (`Reveal in Explorer`, `Copy Path`, transforms, display toggles, Windows shell registration), HKCU Windows Explorer integration (`--register-context` / `--unregister-context`), borderless fullscreen (`F11`), and automatic preference persistence (`config.cfg`).
 
 ---
 
@@ -31,12 +32,17 @@
 | **`1`** | Actual pixel size (`1:1`) |
 | **`R` / `L`** | Rotate 90° Clockwise / Counter-Clockwise (GPU) |
 | **`H` / `V`** | Flip Horizontally / Vertically (GPU) |
+| **`RightClick`** | Open in-app context menu |
+| **`DoubleClick`** | Toggle Fit / `1:1` actual pixels |
+| **`A`** | Toggle alpha checkerboard backdrop |
 | **`G`** | Toggle forensic sub-pixel grid |
 | **`B`** | Toggle virtualized bottom filmstrip |
+| **`F11`** | Toggle borderless fullscreen |
+| **`Ctrl+Shift+C`** | Copy current file path to clipboard |
 | **`Ctrl+F` / `/`** | Open filmstrip and focus filename filter |
 | **`I`** | Toggle EXIF & Histogram drawer |
 | **`T`** | Toggle Obsidian Dark / Clean Light theme |
-| **`Esc`** | Unfocus filter or close filmstrip |
+| **`Esc`** | Close context menu, exit fullscreen, or close filmstrip |
 
 ---
 
@@ -52,6 +58,9 @@ ZView/
 │   └── app.png             # Application icon PNG
 └── src/
     ├── main.rs             # ZViewApp state machine, event loop, CLI entry point
+    ├── config.rs           # Zero-dependency configuration persistence
+    ├── context_menu.rs     # In-app right-click floating context menu
+    ├── shell_menu.rs       # Windows HKCU Explorer context menu & file reveal
     ├── image_pipeline.rs   # Async decode, neighbor prefetch, and dir scan workers
     ├── thumbnail_engine.rs # WorkStealingPool parallel 128px thumbnail generator
     ├── gpu_cache.rs        # VRAM GpuTextureCache with LRU eviction

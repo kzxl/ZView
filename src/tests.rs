@@ -25,7 +25,6 @@ fn create_temp_png_set(label: &str, names: &[&str]) -> TempDirGuard {
 }
 
 fn write_quadrant_png(path: &Path) {
-    // Write uncompressed zlib-stored 2x2 RGBA PNG: TL=red, TR=green, BL=blue, BR=white.
     let mut png = Vec::new();
     png.extend_from_slice(&[137, 80, 78, 71, 13, 10, 26, 10]);
     fn push_chunk(out: &mut Vec<u8>, tag: &[u8; 4], data: &[u8]) {
@@ -36,32 +35,23 @@ fn write_quadrant_png(path: &Path) {
         for &b in tag.iter().chain(data.iter()) {
             crc ^= b as u32;
             for _ in 0..8 {
-                crc = if (crc & 1) != 0 {
-                    (crc >> 1) ^ 0xedb8_8320
-                } else {
-                    crc >> 1
-                };
+                crc = if (crc & 1) != 0 { (crc >> 1) ^ 0xedb8_8320 } else { crc >> 1 };
             }
         }
         out.extend_from_slice(&(!crc).to_be_bytes());
     }
-    let mut ihdr = Vec::with_capacity(13);
-    ihdr.extend_from_slice(&2u32.to_be_bytes());
-    ihdr.extend_from_slice(&2u32.to_be_bytes());
-    ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
+    let ihdr = [0, 0, 0, 2, 0, 0, 0, 2, 8, 6, 0, 0, 0];
     push_chunk(&mut png, b"IHDR", &ihdr);
-
     let scanlines: [u8; 18] = [
-        0, 255, 0, 0, 255, 0, 255, 0, 255, // row 0: Red, Green
-        0, 0, 0, 255, 255, 255, 255, 255, 255, // row 1: Blue, White
+        0, 255, 0, 0, 255, 0, 255, 0, 255,
+        0, 0, 0, 255, 255, 255, 255, 255, 255,
     ];
     let mut zlib = vec![0x78, 0x01, 0x01];
     let len = scanlines.len() as u16;
     zlib.extend_from_slice(&len.to_le_bytes());
     zlib.extend_from_slice(&(!len).to_le_bytes());
     zlib.extend_from_slice(&scanlines);
-    let mut s1: u32 = 1;
-    let mut s2: u32 = 0;
+    let (mut s1, mut s2) = (1u32, 0u32);
     for &b in &scanlines {
         s1 = (s1 + b as u32) % 65521;
         s2 = (s2 + s1) % 65521;
@@ -375,4 +365,87 @@ fn filmstrip_tile_click_opens_selected_image() {
     app.wait_for_pending_work(&mut ctx);
     assert_eq!(app.viewport.folder_index, 2);
     assert_eq!(app.viewport.metadata.as_ref().unwrap().file_name, "03.png");
+}
+
+#[test]
+fn filmstrip_thumb_fit_modes_cycle_and_render() {
+    let guard = create_temp_png_set("thumb_modes", &["01.png", "02.png"]);
+    let mut app = ZViewApp::new(None);
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    app.filmstrip.open = true;
+    app.open_path(&guard.0.join("01.png"), &mut ctx);
+    app.wait_for_pending_work(&mut ctx);
+    app.filmstrip.thumbs.wait_for_idle(Duration::from_secs(5), &mut ctx);
+
+    assert_eq!(app.filmstrip.thumb_fit, filmstrip::ThumbFitMode::Fill);
+    app.update(AppEvent::Click(ACT_CYCLE_THUMB_FIT), &mut ctx);
+    assert_eq!(app.filmstrip.thumb_fit, filmstrip::ThumbFitMode::Fit);
+    app.update(AppEvent::Click(ACT_CYCLE_THUMB_FIT), &mut ctx);
+    assert_eq!(app.filmstrip.thumb_fit, filmstrip::ThumbFitMode::Strip);
+    let (nodes, _, _, imgs) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
+    assert!(nodes > 20 && imgs >= 3);
+
+    let tight = zero_ui::compute_image_rect(
+        zero_ui::Rect::new(0.0, 0.0, 72.0, 44.0),
+        (100, 100),
+        zero_ui::ImageFit::ContainTight,
+        1.0,
+        (0.0, 0.0),
+    );
+    assert!((tight.h - 44.0).abs() < 0.01);
+}
+
+#[test]
+fn context_menu_opens_clamps_and_closes_on_action() {
+    let mut app = ZViewApp::new(None);
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    let ev = AppEvent::RightClick { action: None, x: 1275.0, y: 795.0 };
+    app.update(ev, &mut ctx);
+    assert!(app.context_menu.open);
+    assert!(app.context_menu.x <= 1280.0 - 228.0);
+    assert!(app.context_menu.y <= 800.0 - 410.0);
+
+    let (nodes, _, _, _) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
+    assert!(nodes > 30);
+    app.update(AppEvent::Click(ACT_CLOSE_CONTEXT_MENU), &mut ctx);
+    assert!(!app.context_menu.open);
+}
+
+#[test]
+fn config_roundtrip_preserves_all_preferences() {
+    let cfg = AppConfig {
+        dark_theme: false,
+        exif_open: false,
+        filmstrip_open: true,
+        thumb_fit: filmstrip::ThumbFitMode::Strip,
+        checkerboard: false,
+        sort_by: SortBy::DateModified,
+        sort_dir: SortDirection::Descending,
+    };
+    assert_eq!(AppConfig::from_text(&cfg.to_text()), cfg);
+}
+
+#[test]
+fn shell_menu_builds_valid_hkcu_registry_entries() {
+    let entries = shell_menu::build_registration_entries(Path::new(r"C:\Apps\zview.exe"));
+    assert_eq!(entries.len(), 9);
+    assert!(entries.iter().all(|(k, _, _)| k.starts_with(r"HKCU\Software\Classes\")));
+    assert!(entries.iter().any(|(k, _, v)| k.ends_with(r"\command") && v.contains("\"%1\"")));
+}
+
+#[test]
+fn checkerboard_and_fullscreen_toggle_state() {
+    let mut app = ZViewApp::new(None);
+    let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+    assert!(app.viewport.checkerboard);
+    assert_ne!(app.effective_transform().to_shader_flags() & 128, 0);
+
+    app.update(AppEvent::Click(ACT_TOGGLE_CHECKERBOARD), &mut ctx);
+    assert!(!app.viewport.checkerboard);
+    assert_eq!(app.effective_transform().to_shader_flags() & 128, 0);
+
+    app.update(AppEvent::Click(ACT_TOGGLE_FULLSCREEN), &mut ctx);
+    assert!(ctx.fullscreen);
+    app.update(AppEvent::KeyPress(KeyCode::Escape), &mut ctx);
+    assert!(!ctx.fullscreen);
 }

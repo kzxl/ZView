@@ -37,6 +37,7 @@ impl ZViewApp {
             .unwrap_or(self.viewport.zoom >= 8.0);
         t.pixel_grid = grid_on;
         t.nearest = self.viewport.zoom >= 4.0 || grid_on;
+        t.checkerboard = self.viewport.checkerboard;
         t
     }
 

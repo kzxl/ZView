@@ -1,0 +1,151 @@
+use crate::filmstrip::ACT_TOGGLE_FILMSTRIP;
+use crate::{
+    shell_menu, ZViewApp, ACT_FLIP_H, ACT_FLIP_V, ACT_OPEN_FILE, ACT_ROTATE_CCW, ACT_ROTATE_CW,
+    ACT_TOGGLE_EXIF, ACT_TOGGLE_GRID, ACT_ZOOM_100, ACT_ZOOM_FIT,
+};
+use zero_ui::{box_el, col, row, spacer, text, z_divider_h, Element, UiContext, ZTheme};
+
+pub const ACT_CLOSE_CONTEXT_MENU: u64 = 21;
+pub const ACT_CYCLE_THUMB_FIT: u64 = 22;
+pub const ACT_CYCLE_SORT: u64 = 23;
+pub const ACT_TOGGLE_SORT_DIR: u64 = 24;
+pub const ACT_TOGGLE_CHECKERBOARD: u64 = 25;
+pub const ACT_TOGGLE_FULLSCREEN: u64 = 26;
+pub const ACT_COPY_PATH: u64 = 27;
+pub const ACT_REVEAL_EXPLORER: u64 = 28;
+pub const ACT_TOGGLE_SHELL_MENU: u64 = 29;
+
+const MENU_WIDTH: f32 = 228.0;
+const MENU_EST_HEIGHT: f32 = 410.0;
+
+#[derive(Default)]
+pub struct ContextMenuState {
+    pub open: bool,
+    pub x: f32,
+    pub y: f32,
+    pub shell_registered: bool,
+}
+
+impl ZViewApp {
+    pub(super) fn open_context_menu(&mut self, x: f32, y: f32, ctx: &UiContext) {
+        let max_x = (ctx.window_size.0 - MENU_WIDTH - 8.0).max(4.0);
+        let max_y = (ctx.window_size.1 - MENU_EST_HEIGHT - 8.0).max(4.0);
+        self.context_menu.x = x.clamp(4.0, max_x);
+        self.context_menu.y = y.clamp(4.0, max_y);
+        self.context_menu.shell_registered = shell_menu::is_registered();
+        self.context_menu.open = true;
+    }
+
+    pub(super) fn view_context_menu(&self, ctx: &UiContext) -> Element {
+        let t = &ctx.theme;
+        let has_image = self.viewport.current_path.is_some();
+        let grid_on = self.effective_transform().pixel_grid;
+
+        let mut menu = col()
+            .absolute()
+            .left(self.context_menu.x)
+            .top(self.context_menu.y)
+            .w(MENU_WIDTH)
+            .p(6.0)
+            .gap(2.0)
+            .rounded(8.0)
+            .bg(t.bg_card)
+            .border(1.0, t.border_default)
+            .z_index(100)
+            .child(menu_row("Open Image...", "Ctrl+O", false, ACT_OPEN_FILE, t));
+
+        if has_image {
+            menu = menu
+                .child(menu_row("Reveal in Explorer", "", false, ACT_REVEAL_EXPLORER, t))
+                .child(menu_row("Copy File Path", "Ctrl+Shift+C", false, ACT_COPY_PATH, t));
+        }
+
+        let shell_label = if self.context_menu.shell_registered {
+            "Unregister Explorer Menu"
+        } else {
+            "Register Explorer Menu"
+        };
+
+        menu = menu
+            .child(z_divider_h(t))
+            .child(menu_row("Fit to Window", "F", false, ACT_ZOOM_FIT, t))
+            .child(menu_row("Actual Size (1:1)", "1", false, ACT_ZOOM_100, t))
+            .child(menu_row("Rotate 90 CW", "R", false, ACT_ROTATE_CW, t))
+            .child(menu_row("Rotate 90 CCW", "L", false, ACT_ROTATE_CCW, t))
+            .child(menu_row("Flip Horizontal", "H", false, ACT_FLIP_H, t))
+            .child(menu_row("Flip Vertical", "V", false, ACT_FLIP_V, t))
+            .child(z_divider_h(t))
+            .child(menu_row("Sub-Pixel Grid", "G", grid_on, ACT_TOGGLE_GRID, t))
+            .child(menu_row(
+                "Alpha Checkerboard",
+                "A",
+                self.viewport.checkerboard,
+                ACT_TOGGLE_CHECKERBOARD,
+                t,
+            ))
+            .child(menu_row(
+                "Filmstrip",
+                "B",
+                self.filmstrip.open,
+                ACT_TOGGLE_FILMSTRIP,
+                t,
+            ))
+            .child(menu_row(
+                "EXIF & Scope",
+                "I",
+                self.exif.open,
+                ACT_TOGGLE_EXIF,
+                t,
+            ))
+            .child(menu_row(
+                "Fullscreen",
+                "F11",
+                ctx.fullscreen,
+                ACT_TOGGLE_FULLSCREEN,
+                t,
+            ))
+            .child(z_divider_h(t))
+            .child(menu_row(
+                shell_label,
+                "",
+                self.context_menu.shell_registered,
+                ACT_TOGGLE_SHELL_MENU,
+                t,
+            ));
+
+        box_el()
+            .absolute()
+            .left(0.0)
+            .top(0.0)
+            .fill()
+            .z_index(90)
+            .on_click(ACT_CLOSE_CONTEXT_MENU)
+            .child(menu)
+    }
+}
+
+fn menu_row(label: &str, shortcut: &str, active: bool, action: u64, t: &ZTheme) -> Element {
+    let prefix = if active { "✓ " } else { "  " };
+    let text_color = if active {
+        t.primary_accent
+    } else {
+        t.text_primary
+    };
+    row()
+        .w_full()
+        .h(24.0)
+        .px(8.0)
+        .rounded(4.0)
+        .items_center()
+        .hover_bg(t.bg_input)
+        .on_click(action)
+        .child(
+            text(format!("{prefix}{label}"))
+                .font_size(11.0)
+                .color(text_color),
+        )
+        .child(spacer())
+        .when(!shortcut.is_empty(), |r| {
+            r.child(text(shortcut).font_size(10.0).mono().color(t.text_muted))
+        })
+}

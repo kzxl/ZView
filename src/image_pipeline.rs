@@ -47,6 +47,8 @@ struct DirScanRequest {
     generation: u64,
     dir: PathBuf,
     target_file: PathBuf,
+    sort_by: SortBy,
+    sort_dir: SortDirection,
 }
 
 /// Normalizes path separators and dot components so cache keys match across CLI and directory scans.
@@ -149,7 +151,7 @@ impl ImagePipeline {
                 if !scan_gate.is_current(req.generation) {
                     return;
                 }
-                let raw = scan_directory_fast(&req.dir, SortBy::Name, SortDirection::Ascending);
+                let raw = scan_directory_fast(&req.dir, req.sort_by, req.sort_dir);
                 let files: Vec<PathBuf> = raw.into_iter().map(|p| normalize_path_key(&p)).collect();
                 if scan_gate.is_current(req.generation) {
                     let _ = dir_tx.send(DirScanResponse {
@@ -210,12 +212,20 @@ impl ImagePipeline {
         }
     }
 
-    pub fn request_dir_scan(&self, dir: PathBuf, target_file: PathBuf) -> u64 {
+    pub fn request_dir_scan(
+        &self,
+        dir: PathBuf,
+        target_file: PathBuf,
+        sort_by: SortBy,
+        sort_dir: SortDirection,
+    ) -> u64 {
         let generation = self.dir_gate.advance();
         let _ = self.dir_worker.send(DirScanRequest {
             generation,
             dir,
             target_file,
+            sort_by,
+            sort_dir,
         });
         generation
     }

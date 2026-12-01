@@ -1,8 +1,11 @@
+mod config;
+mod context_menu;
 mod exif_drawer;
 mod filmstrip;
 mod forensics;
 mod gpu_cache;
 mod image_pipeline;
+mod shell_menu;
 mod statusbar;
 mod thumbnail_engine;
 mod titlebar;
@@ -12,14 +15,21 @@ mod viewport;
 #[cfg(test)]
 mod tests;
 
+use config::AppConfig;
+use context_menu::{
+    ACT_CLOSE_CONTEXT_MENU, ACT_COPY_PATH, ACT_CYCLE_SORT, ACT_CYCLE_THUMB_FIT,
+    ACT_REVEAL_EXPLORER, ACT_TOGGLE_CHECKERBOARD, ACT_TOGGLE_FULLSCREEN, ACT_TOGGLE_SHELL_MENU,
+    ACT_TOGGLE_SORT_DIR,
+};
 use filmstrip::{
     ACT_FILMSTRIP_BASE, ACT_FILMSTRIP_PAGE_NEXT, ACT_FILMSTRIP_PAGE_PREV, ACT_FILTER_CLEAR,
     ACT_FILTER_INPUT, ACT_TOGGLE_FILMSTRIP,
 };
 use std::path::PathBuf;
+use zero_image::{SortBy, SortDirection};
 use zero_ui::{
-    col, row, run, run_headless_smoke_test, AppEvent, Element, KeyCode, UiContext, ZApplication,
-    ZTheme,
+    clipboard, col, row, run, run_headless_smoke_test, AppEvent, Element, KeyCode, UiContext,
+    ZApplication, ZTheme,
 };
 
 pub const ACT_OPEN_FILE: u64 = 1;
@@ -40,22 +50,60 @@ pub const ACT_TOGGLE_GRID: u64 = 15;
 
 pub struct ZViewApp {
     pub initial_path: Option<PathBuf>,
+    pub persist_config: bool,
+    pub start_dark_theme: bool,
     pub viewport: viewport::ViewportState,
     pub exif: exif_drawer::ExifDrawerState,
     pub filmstrip: filmstrip::FilmstripState,
+    pub context_menu: context_menu::ContextMenuState,
 }
 
 impl ZViewApp {
     pub fn new(initial_path: Option<PathBuf>) -> Self {
         Self {
             initial_path,
+            persist_config: false,
+            start_dark_theme: true,
             viewport: viewport::ViewportState::default(),
             exif: exif_drawer::ExifDrawerState::default(),
             filmstrip: filmstrip::FilmstripState::default(),
+            context_menu: context_menu::ContextMenuState::default(),
+        }
+    }
+
+    pub fn from_config(initial_path: Option<PathBuf>, cfg: &AppConfig, persist: bool) -> Self {
+        let mut app = Self::new(initial_path);
+        app.persist_config = persist;
+        app.start_dark_theme = cfg.dark_theme;
+        app.exif.open = cfg.exif_open;
+        app.filmstrip.open = cfg.filmstrip_open;
+        app.filmstrip.thumb_fit = cfg.thumb_fit;
+        app.filmstrip.sort_by = cfg.sort_by;
+        app.filmstrip.sort_dir = cfg.sort_dir;
+        app.viewport.checkerboard = cfg.checkerboard;
+        app
+    }
+
+    pub fn snapshot_config(&self, ctx: &UiContext) -> AppConfig {
+        AppConfig {
+            dark_theme: ctx.theme.is_dark,
+            exif_open: self.exif.open,
+            filmstrip_open: self.filmstrip.open,
+            thumb_fit: self.filmstrip.thumb_fit,
+            checkerboard: self.viewport.checkerboard,
+            sort_by: self.filmstrip.sort_by,
+            sort_dir: self.filmstrip.sort_dir,
+        }
+    }
+
+    fn save_config_if_enabled(&self, ctx: &UiContext) {
+        if self.persist_config {
+            self.snapshot_config(ctx).save_to_disk();
         }
     }
 
     fn handle_action(&mut self, action: u64, ctx: &mut UiContext) {
+        self.context_menu.open = false;
         if action != ACT_FILTER_INPUT && self.filmstrip.filter_input.focused {
             self.filmstrip.filter_input.set_focused(false);
         }
@@ -64,6 +112,7 @@ impl ZViewApp {
             return;
         }
         match action {
+            ACT_CLOSE_CONTEXT_MENU => {}
             ACT_OPEN_FILE => {
                 if let Some(path) = ctx.open_image_dialog() {
                     self.open_path(&path, ctx);
@@ -89,6 +138,7 @@ impl ZViewApp {
                 if self.exif.open {
                     self.ensure_histogram_computed();
                 }
+                self.save_config_if_enabled(ctx);
             }
             ACT_TOGGLE_THEME => {
                 ctx.theme = if ctx.theme.is_dark {
@@ -96,6 +146,7 @@ impl ZViewApp {
                 } else {
                     ZTheme::obsidian_dark()
                 };
+                self.save_config_if_enabled(ctx);
             }
             ACT_TOGGLE_INSPECTOR => ctx.inspector_enabled = !ctx.inspector_enabled,
             ACT_ROTATE_CW => {
@@ -118,6 +169,51 @@ impl ZViewApp {
                 let current = self.effective_transform().pixel_grid;
                 self.viewport.grid_override = Some(!current);
             }
+            ACT_TOGGLE_CHECKERBOARD => {
+                self.viewport.checkerboard = !self.viewport.checkerboard;
+                self.save_config_if_enabled(ctx);
+            }
+            ACT_TOGGLE_FULLSCREEN => ctx.toggle_fullscreen(),
+            ACT_COPY_PATH => {
+                if let Some(ref p) = self.viewport.current_path {
+                    clipboard::set_text(&p.to_string_lossy());
+                }
+            }
+            ACT_REVEAL_EXPLORER => {
+                if let Some(ref p) = self.viewport.current_path {
+                    shell_menu::reveal_in_explorer(p);
+                }
+            }
+            ACT_TOGGLE_SHELL_MENU => {
+                if shell_menu::is_registered() {
+                    let _ = shell_menu::unregister();
+                } else {
+                    let _ = shell_menu::register(None);
+                }
+                self.context_menu.shell_registered = shell_menu::is_registered();
+            }
+            ACT_CYCLE_THUMB_FIT => {
+                self.filmstrip.thumb_fit = self.filmstrip.thumb_fit.cycle();
+                self.save_config_if_enabled(ctx);
+            }
+            ACT_CYCLE_SORT => {
+                self.filmstrip.sort_by = match self.filmstrip.sort_by {
+                    SortBy::Name => SortBy::DateModified,
+                    SortBy::DateModified => SortBy::FileSize,
+                    SortBy::FileSize => SortBy::Extension,
+                    SortBy::Extension => SortBy::Name,
+                };
+                self.rescan_current_folder();
+                self.save_config_if_enabled(ctx);
+            }
+            ACT_TOGGLE_SORT_DIR => {
+                self.filmstrip.sort_dir = match self.filmstrip.sort_dir {
+                    SortDirection::Ascending => SortDirection::Descending,
+                    SortDirection::Descending => SortDirection::Ascending,
+                };
+                self.rescan_current_folder();
+                self.save_config_if_enabled(ctx);
+            }
             ACT_FILTER_INPUT => {
                 self.filmstrip.filter_input.set_focused(true);
                 ctx.set_focus(Some(ACT_FILTER_INPUT));
@@ -129,6 +225,7 @@ impl ZViewApp {
                 } else {
                     self.filmstrip.filter_input.set_focused(false);
                 }
+                self.save_config_if_enabled(ctx);
             }
             ACT_FILMSTRIP_PAGE_PREV => self.scroll_filmstrip(-1, ctx),
             ACT_FILMSTRIP_PAGE_NEXT => self.scroll_filmstrip(1, ctx),
@@ -143,6 +240,11 @@ impl ZViewApp {
 
 impl ZApplication for ZViewApp {
     fn on_init(&mut self, ctx: &mut UiContext) {
+        ctx.theme = if self.start_dark_theme {
+            ZTheme::obsidian_dark()
+        } else {
+            ZTheme::clean_light()
+        };
         ctx.set_track_mouse_move(true);
         let waker = ctx.waker();
         self.viewport.pipeline.attach_waker(waker.clone());
@@ -179,6 +281,14 @@ impl ZApplication for ZViewApp {
 
         match event {
             AppEvent::Click(id) => self.handle_action(id, ctx),
+            AppEvent::RightClick { x, y, .. } => self.open_context_menu(x, y, ctx),
+            AppEvent::DoubleClick { action: None, .. } => {
+                if (self.viewport.zoom - 1.0).abs() < 0.05 {
+                    self.handle_action(ACT_ZOOM_100, ctx);
+                } else {
+                    self.handle_action(ACT_ZOOM_FIT, ctx);
+                }
+            }
             AppEvent::DroppedFile(path) => self.open_path(&path, ctx),
             AppEvent::MouseWheel { delta_y, x, y } => {
                 if delta_y > 0.0 {
@@ -196,6 +306,9 @@ impl ZApplication for ZViewApp {
             AppEvent::KeyPress(key) => match key {
                 KeyCode::ArrowRight | KeyCode::Space => self.step_folder(1, ctx),
                 KeyCode::ArrowLeft | KeyCode::Backspace => self.step_folder(-1, ctx),
+                KeyCode::KeyC if ctx.modifiers.ctrl && ctx.modifiers.shift => {
+                    self.handle_action(ACT_COPY_PATH, ctx);
+                }
                 KeyCode::KeyF if ctx.modifiers.ctrl => {
                     self.filmstrip.open = true;
                     self.sync_filmstrip_to_active(ctx);
@@ -210,6 +323,7 @@ impl ZApplication for ZViewApp {
                 }
                 KeyCode::KeyF | KeyCode::Digit0 => self.handle_action(ACT_ZOOM_FIT, ctx),
                 KeyCode::Digit1 => self.handle_action(ACT_ZOOM_100, ctx),
+                KeyCode::KeyA => self.handle_action(ACT_TOGGLE_CHECKERBOARD, ctx),
                 KeyCode::KeyB => self.handle_action(ACT_TOGGLE_FILMSTRIP, ctx),
                 KeyCode::KeyI => self.handle_action(ACT_TOGGLE_EXIF, ctx),
                 KeyCode::KeyT => self.handle_action(ACT_TOGGLE_THEME, ctx),
@@ -218,15 +332,28 @@ impl ZApplication for ZViewApp {
                 KeyCode::KeyH => self.handle_action(ACT_FLIP_H, ctx),
                 KeyCode::KeyV => self.handle_action(ACT_FLIP_V, ctx),
                 KeyCode::KeyG => self.handle_action(ACT_TOGGLE_GRID, ctx),
+                KeyCode::F11 => self.handle_action(ACT_TOGGLE_FULLSCREEN, ctx),
                 KeyCode::Equal => self.handle_action(ACT_ZOOM_IN, ctx),
                 KeyCode::Minus => self.handle_action(ACT_ZOOM_OUT, ctx),
-                KeyCode::Escape if self.filmstrip.open => {
-                    self.filmstrip.open = false;
+                KeyCode::Escape => {
+                    if self.context_menu.open {
+                        self.context_menu.open = false;
+                    } else if ctx.fullscreen {
+                        ctx.set_fullscreen(false);
+                    } else if self.filmstrip.open {
+                        self.filmstrip.open = false;
+                    }
                 }
                 _ => {}
             },
             AppEvent::Wake | AppEvent::FrameRendered { .. } => self.poll_async_results(ctx),
-            AppEvent::TextInput(_) | AppEvent::ImePreedit { .. } | AppEvent::ImeCommit(_) => {}
+            AppEvent::DoubleClick { .. }
+            | AppEvent::PointerDown { .. }
+            | AppEvent::PointerDrag { .. }
+            | AppEvent::PointerUp { .. }
+            | AppEvent::TextInput(_)
+            | AppEvent::ImePreedit { .. }
+            | AppEvent::ImeCommit(_) => {}
         }
     }
 
@@ -246,17 +373,36 @@ impl ZApplication for ZViewApp {
             )
             .when(self.filmstrip.open, |c| c.child(self.view_filmstrip(ctx)))
             .child(self.view_statusbar(ctx))
+            .when(self.context_menu.open, |c| {
+                c.child(self.view_context_menu(ctx))
+            })
     }
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--register-context") {
+        if let Err(e) = shell_menu::register(None) {
+            eprintln!("Failed to register context menu: {e}");
+            std::process::exit(1);
+        }
+        println!("ZView Explorer context menu registered.");
+        return;
+    }
+    if args.iter().any(|a| a == "--unregister-context") {
+        if let Err(e) = shell_menu::unregister() {
+            eprintln!("Failed to unregister context menu: {e}");
+            std::process::exit(1);
+        }
+        println!("ZView Explorer context menu removed.");
+        return;
+    }
+
     let smoke_test = args.iter().any(|a| a == "--smoke-test");
     let path_arg = args.iter().find(|a| !a.starts_with("--")).map(PathBuf::from);
 
-    let mut app = ZViewApp::new(path_arg.clone());
-
     if smoke_test {
+        let mut app = ZViewApp::new(path_arg.clone());
         let mut ctx = UiContext::new(ZTheme::obsidian_dark());
         if let Some(ref p) = path_arg {
             app.open_path(p, &mut ctx);
@@ -273,6 +419,8 @@ fn main() {
         return;
     }
 
+    let cfg = AppConfig::load_from_disk();
+    let app = ZViewApp::from_config(path_arg, &cfg, true);
     if let Err(e) = run("ZView — ZeroUI Rust GPU", 1280, 800, app) {
         eprintln!("Failed to launch zview: {e}");
         std::process::exit(1);

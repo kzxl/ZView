@@ -15,6 +15,7 @@ use zero_ui::{
 pub struct ViewportState {
     pub image_handle: Option<ImageHandle>,
     pub image_size: (u32, u32),
+    pub current_path: Option<PathBuf>,
     pub current_decoded: Option<Arc<DecodedImage>>,
     pub metadata: Option<ImageMetadata>,
     pub histogram: Option<HistogramData>,
@@ -29,6 +30,7 @@ pub struct ViewportState {
     pub zoom: f32,
     pub pan: (f32, f32),
     pub transform: ImageTransform,
+    pub checkerboard: bool,
     pub grid_override: Option<bool>,
     pub pixel_probe: Option<PixelProbe>,
     pub folder_files: Vec<PathBuf>,
@@ -42,6 +44,7 @@ impl Default for ViewportState {
         Self {
             image_handle: None,
             image_size: (0, 0),
+            current_path: None,
             current_decoded: None,
             metadata: None,
             histogram: None,
@@ -56,6 +59,7 @@ impl Default for ViewportState {
             zoom: 1.0,
             pan: (0.0, 0.0),
             transform: ImageTransform::default(),
+            checkerboard: true,
             grid_override: None,
             pixel_probe: None,
             folder_files: Vec::new(),
@@ -69,6 +73,21 @@ impl Default for ViewportState {
 impl ZViewApp {
     pub(super) fn open_path(&mut self, path: &Path, ctx: &mut UiContext) {
         let target = normalize_path_key(path);
+        if target.is_dir() {
+            self.viewport.current_dir = Some(target.clone());
+            self.viewport.folder_files.clear();
+            self.viewport.folder_index = 0;
+            self.viewport.dir_scan_pending = true;
+            self.filmstrip.thumbs.invalidate_pending();
+            self.viewport.active_dir_gen = self.viewport.pipeline.request_dir_scan(
+                target,
+                PathBuf::new(),
+                self.filmstrip.sort_by,
+                self.filmstrip.sort_dir,
+            );
+            return;
+        }
+
         self.load_single_file(&target, ctx);
 
         if let Some(parent) = target.parent() {
@@ -84,10 +103,12 @@ impl ZViewApp {
                 self.viewport.folder_index = 0;
                 self.viewport.dir_scan_pending = true;
                 self.filmstrip.thumbs.invalidate_pending();
-                self.viewport.active_dir_gen = self
-                    .viewport
-                    .pipeline
-                    .request_dir_scan(parent_norm, target);
+                self.viewport.active_dir_gen = self.viewport.pipeline.request_dir_scan(
+                    parent_norm,
+                    target,
+                    self.filmstrip.sort_by,
+                    self.filmstrip.sort_dir,
+                );
             } else {
                 self.viewport.folder_index = self
                     .viewport
@@ -98,6 +119,20 @@ impl ZViewApp {
                 self.sync_filmstrip_to_active(ctx);
                 self.schedule_neighbor_prefetch();
             }
+        }
+    }
+
+    pub(super) fn rescan_current_folder(&mut self) {
+        if let Some(dir) = self.viewport.current_dir.clone() {
+            let target = self.viewport.current_path.clone().unwrap_or_default();
+            self.viewport.dir_scan_pending = true;
+            self.filmstrip.thumbs.invalidate_pending();
+            self.viewport.active_dir_gen = self.viewport.pipeline.request_dir_scan(
+                dir,
+                target,
+                self.filmstrip.sort_by,
+                self.filmstrip.sort_dir,
+            );
         }
     }
 
@@ -133,7 +168,15 @@ impl ZViewApp {
                 (h, sz, LoadSource::RamCache)
             };
             let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
-            self.apply_ready_image(handle, size, &decoded, source, elapsed_ms, ctx);
+            self.apply_ready_image(
+                path.to_path_buf(),
+                handle,
+                size,
+                &decoded,
+                source,
+                elapsed_ms,
+                ctx,
+            );
             self.viewport.loading_path = None;
             self.viewport.active_generation = self.viewport.pipeline.current_generation();
             self.schedule_neighbor_prefetch();
@@ -172,8 +215,10 @@ impl ZViewApp {
             .request_prefetch(self.viewport.active_generation, neighbors);
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn apply_ready_image(
         &mut self,
+        path: PathBuf,
         handle: ImageHandle,
         size: (u32, u32),
         decoded: &Arc<DecodedImage>,
@@ -183,6 +228,7 @@ impl ZViewApp {
     ) {
         self.viewport.image_size = size;
         self.viewport.image_handle = Some(handle);
+        self.viewport.current_path = Some(path);
         self.viewport.current_decoded = Some(Arc::clone(decoded));
         self.viewport.error_msg = None;
         self.viewport.zoom = 1.0;
@@ -209,7 +255,9 @@ impl ZViewApp {
                     } else {
                         let h = ctx.upload_decoded_arc(Arc::clone(&decoded));
                         let sz = (decoded.buffer.width, decoded.buffer.height);
-                        self.viewport.gpu_cache.insert(resp.path, h, sz, ctx);
+                        self.viewport
+                            .gpu_cache
+                            .insert(resp.path.clone(), h, sz, ctx);
                         (h, sz, false)
                     };
                 let source = if vram_hit {
@@ -220,10 +268,11 @@ impl ZViewApp {
                     LoadSource::Decoded
                 };
                 let load_ms = decoded.metadata.decode_latency_ms;
-                self.apply_ready_image(handle, size, &decoded, source, load_ms, ctx);
+                self.apply_ready_image(resp.path, handle, size, &decoded, source, load_ms, ctx);
             }
             Err(err) => {
                 self.viewport.image_handle = None;
+                self.viewport.current_path = None;
                 self.viewport.current_decoded = None;
                 self.viewport.pixel_probe = None;
                 self.viewport.error_msg = Some(format!("{err} ({})", resp.path.display()));
@@ -234,15 +283,24 @@ impl ZViewApp {
         }
     }
 
-    fn apply_dir_scan_response(&mut self, resp: DirScanResponse, ctx: &UiContext) {
+    fn apply_dir_scan_response(&mut self, resp: DirScanResponse, ctx: &mut UiContext) {
         self.viewport.dir_scan_pending = false;
         self.viewport.folder_files = resp.files;
-        self.viewport.folder_index = self
-            .viewport
-            .folder_files
-            .iter()
-            .position(|p| p == &resp.target_file || p.file_name() == resp.target_file.file_name())
-            .unwrap_or(0);
+        if resp.target_file.as_os_str().is_empty() {
+            self.viewport.folder_index = 0;
+            if let Some(first) = self.viewport.folder_files.first().cloned() {
+                self.load_single_file(&first, ctx);
+            }
+        } else {
+            self.viewport.folder_index = self
+                .viewport
+                .folder_files
+                .iter()
+                .position(|p| {
+                    p == &resp.target_file || p.file_name() == resp.target_file.file_name()
+                })
+                .unwrap_or(0);
+        }
         self.filmstrip.thumbs.invalidate_pending();
         self.rebuild_filmstrip_filter(ctx);
         self.schedule_neighbor_prefetch();
