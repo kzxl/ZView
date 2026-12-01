@@ -1,4 +1,5 @@
 mod exif_drawer;
+mod image_pipeline;
 mod statusbar;
 mod titlebar;
 mod toolbar;
@@ -101,10 +102,10 @@ impl ZApplication for ZViewApp {
                 KeyCode::Minus => self.handle_action(ACT_ZOOM_OUT, ctx),
                 _ => {}
             },
+            AppEvent::FrameRendered { .. } => self.poll_decode_results(ctx),
             AppEvent::TextInput(_)
             | AppEvent::ImePreedit { .. }
-            | AppEvent::ImeCommit(_)
-            | AppEvent::FrameRendered { .. } => {}
+            | AppEvent::ImeCommit(_) => {}
         }
     }
 
@@ -137,6 +138,7 @@ fn main() {
         let mut ctx = UiContext::new(ZTheme::obsidian_dark());
         if let Some(ref p) = path_arg {
             app.open_path(p, &mut ctx);
+            app.wait_for_pending_decode(&mut ctx);
         }
         app.exif.open = true;
         let (nodes, quads, texts, imgs) = run_headless_smoke_test(&app, &ctx, 1280.0, 800.0);
@@ -158,6 +160,28 @@ fn main() {
 mod tests {
     use super::*;
     use std::path::Path;
+    use std::time::{Duration, Instant};
+
+    struct TempDirGuard(PathBuf);
+
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn create_temp_png_set(label: &str, names: &[&str]) -> TempDirGuard {
+        let dir = std::env::temp_dir().join(format!("zview_{label}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp test dir");
+        let src = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("assets")
+            .join("app.png");
+        for name in names {
+            std::fs::copy(&src, dir.join(name)).expect("copy sample png");
+        }
+        TempDirGuard(dir)
+    }
 
     #[test]
     fn headless_smoke_test_empty_state() {
@@ -177,6 +201,7 @@ mod tests {
         let mut app = ZViewApp::new(Some(asset));
         let mut ctx = UiContext::new(ZTheme::obsidian_dark());
         app.on_init(&mut ctx);
+        app.wait_for_pending_decode(&mut ctx);
 
         assert!(app.viewport.image_handle.is_some());
         assert!(app.viewport.metadata.is_some());
@@ -235,5 +260,70 @@ mod tests {
         let was_inspector = ctx.inspector_enabled;
         app.update(AppEvent::Click(ACT_TOGGLE_INSPECTOR), &mut ctx);
         assert_eq!(ctx.inspector_enabled, !was_inspector);
+    }
+
+    #[test]
+    fn cache_hit_is_instant_without_background_decode() {
+        let guard = create_temp_png_set("cache_hit", &["01.png", "02.png"]);
+        let mut app = ZViewApp::new(None);
+        let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+
+        app.open_path(&guard.0.join("01.png"), &mut ctx);
+        app.wait_for_pending_decode(&mut ctx);
+        assert!(!app.viewport.last_from_cache);
+        let miss_ms = app.viewport.last_load_ms;
+
+        app.step_folder(1, &mut ctx);
+        app.wait_for_pending_decode(&mut ctx);
+
+        app.step_folder(-1, &mut ctx);
+        assert!(app.viewport.loading_path.is_none());
+        assert!(app.viewport.last_from_cache);
+        assert!(app.viewport.pipeline.stats().hits >= 1);
+        assert!(app.viewport.image_handle.is_some());
+        println!(
+            "cache benchmark: miss={miss_ms:.2} ms, hit={:.3} ms",
+            app.viewport.last_load_ms
+        );
+    }
+
+    #[test]
+    fn prefetch_populates_adjacent_images_in_cache() {
+        let guard = create_temp_png_set("prefetch", &["01.png", "02.png", "03.png", "04.png"]);
+        let mut app = ZViewApp::new(None);
+        let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+
+        app.open_path(&guard.0.join("01.png"), &mut ctx);
+        app.wait_for_pending_decode(&mut ctx);
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline && app.viewport.pipeline.stats().items < 3 {
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        assert!(
+            app.viewport.pipeline.stats().items >= 3,
+            "expected prefetch to cache >= 3 items, got {}",
+            app.viewport.pipeline.stats().items
+        );
+
+        app.step_folder(1, &mut ctx);
+        assert!(app.viewport.loading_path.is_none());
+        assert!(app.viewport.last_from_cache);
+    }
+
+    #[test]
+    fn stale_generation_response_is_ignored() {
+        let guard = create_temp_png_set("stale_gen", &["01.png", "02.png", "03.png", "04.png"]);
+        let mut app = ZViewApp::new(None);
+        let mut ctx = UiContext::new(ZTheme::obsidian_dark());
+
+        app.open_path(&guard.0.join("01.png"), &mut ctx);
+        app.step_folder(1, &mut ctx);
+        app.step_folder(1, &mut ctx);
+        app.step_folder(1, &mut ctx);
+        app.wait_for_pending_decode(&mut ctx);
+
+        let meta = app.viewport.metadata.as_ref().expect("metadata loaded");
+        assert_eq!(meta.file_name, "04.png");
     }
 }

@@ -4,21 +4,46 @@ use zero_ui::{row, spacer, text, z_badge, Element, UiContext};
 impl ZViewApp {
     pub(super) fn view_statusbar(&self, ctx: &UiContext) -> Element {
         let t = &ctx.theme;
-        let left = match &self.viewport.metadata {
-            Some(m) => format!(
-                "{} x {} ({})  ·  {}  ·  {:.2} ms",
-                m.pixel_width,
-                m.pixel_height,
-                m.aspect_ratio,
-                m.file_size_formatted,
-                m.decode_latency_ms
-            ),
-            None => "Ready — Drop any image file".to_string(),
+        let left = if let Some(ref loading) = self.viewport.loading_path {
+            let name = loading
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("image");
+            format!("Loading {name}...")
+        } else if let Some(m) = &self.viewport.metadata {
+            if self.viewport.last_from_cache {
+                format!(
+                    "{} x {} ({})  ·  {}  ·  cache {:.2} ms",
+                    m.pixel_width,
+                    m.pixel_height,
+                    m.aspect_ratio,
+                    m.file_size_formatted,
+                    self.viewport.last_load_ms
+                )
+            } else {
+                format!(
+                    "{} x {} ({})  ·  {}  ·  {:.2} ms",
+                    m.pixel_width,
+                    m.pixel_height,
+                    m.aspect_ratio,
+                    m.file_size_formatted,
+                    m.decode_latency_ms
+                )
+            }
+        } else {
+            "Ready — Drop any image file".to_string()
         };
 
+        let stats = self.viewport.pipeline.stats();
+        let cache_info = format!(
+            "Cache: {}/{} ({:.1} MB)",
+            stats.items,
+            stats.capacity,
+            stats.memory_bytes as f64 / (1024.0 * 1024.0)
+        );
         let telemetry = format!(
-            "Nodes: {} (Culled: {})  ·  {:.0} FPS",
-            ctx.node_count, ctx.culled_count, ctx.fps
+            "{}  ·  Nodes: {} (Culled: {})  ·  {:.0} FPS",
+            cache_info, ctx.node_count, ctx.culled_count, ctx.fps
         );
 
         row()
